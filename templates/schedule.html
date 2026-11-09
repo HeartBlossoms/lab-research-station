@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}完整班表 · {{ app_title }}{% endblock %}
+{% block content %}
+<section class="page">
+  <h1 class="page-title">完整班表</h1>
+  <p class="muted">已预排多轮，大家看到的是同一份。当前班会标出。</p>
+
+  <section class="panel">
+    <h2 class="panel-title">实际完成次数</h2>
+    <ul class="stat-list">
+      {% for s in stats %}
+      <li><span>{{ s.name }}</span><strong>{{ s.completed_count }} 次</strong></li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  {% if not rounds_data %}
+  <p class="empty">暂无班表。</p>
+  {% endif %}
+
+  {% for item in rounds_data %}
+  <section class="panel">
+    <div class="panel-head">
+      <h2 class="panel-title">第 {{ item.round.round_number }} 轮</h2>
+      <span class="badge badge-{{ item.round.status }}">
+        {% if item.round.status == 'published' %}进行中/待进行
+        {% elif item.round.status == 'completed' %}已完成
+        {% else %}草稿{% endif %}
+      </span>
+    </div>
+    <ol class="shift-list">
+      {% for s in item.shifts %}
+      <li class="shift-item {% if s.status == 'completed' %}done{% endif %}{% if current and current.id == s.id %} current-shift{% endif %}">
+        <div class="shift-num">第 {{ s.shift_number }} 班</div>
+        <div class="shift-pair">{{ s.member1_name }} · {{ s.member2_name }}</div>
+        <div class="shift-status">
+          {% if current and current.id == s.id %}
+            本次待洗
+          {% elif s.status == 'completed' %}
+            已完成{% if s.completed_at %} · {{ s.completed_at }}{% endif %}
+          {% else %}
+            待洗
+          {% endif %}
+        </div>
+      </li>
+      {% endfor %}
+    </ol>
+  </section>
+  {% endfor %}
+</section>
+{% endblock %}

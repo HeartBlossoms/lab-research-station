@@ -1,0 +1,289 @@
+"""实验室洗玻璃轮班 — Flask 应用入口（无需登录）。"""
+from __future__ import annotations
+
+from flask import Flask, flash, jsonify, redirect, render_template, request, url_for
+
+import config
+import history_log
+import schedule_logic as logic
+from db import db_session, ensure_db, utc_now
+
+
+def _check_admin_password(raw: str | None) -> bool:
+    return (raw or "") == config.ADMIN_PASSWORD
+
+
+def create_app() -> Flask:
+    ensure_db()
+    with db_session(immediate=True) as conn:
+        logic.ensure_schedule_ready(conn)
+
+    app = Flask(__name__)
+    app.secret_key = config.SECRET_KEY
+
+    @app.route("/login", methods=["GET", "POST"])
+    @app.route("/logout", methods=["GET", "POST"])
+    def legacy_auth_gone():
+        return redirect(url_for("index"))
+
+    @app.route("/")
+    def index():
+        with db_session() as conn:
+            history_log.ensure_history_tables(conn)
+            current = logic.get_current_pending_shift(conn)
+            adjacent = logic.get_adjacent_shifts(conn, current)
+            board = []
+            if current:
+                board = logic.round_progress_board(conn, current["round_id"])
+            else:
+                last_round = conn.execute(
+                    """
+                    SELECT * FROM rounds
+                    WHERE status IN ('published', 'completed')
+                    ORDER BY round_number DESC
+                    LIMIT 1
+                    """
+                ).fetchone()
+                if last_round:
+                    board = logic.round_progress_board(conn, last_round["id"])
+            stats = logic.completion_stats(conn)
+            total_rounds = conn.execute("SELECT COUNT(*) AS c FROM rounds").fetchone()["c"]
+            undoable = history_log.latest_undoable(conn)
+        return render_template(
+            "index.html",
+            current=current,
+            previous=adjacent.get("previous"),
+            next_shift=adjacent.get("next"),
+            waiting_next_round=adjacent.get("waiting_next_round"),
+            board=board,
+            stats=stats,
+            total_rounds=total_rounds,
+            planned_rounds=config.TOTAL_ROUNDS,
+            can_undo=undoable is not None,
+            undo_hint=undoable["summary"] if undoable else "",
+        )
+
+    @app.route("/schedule")
+    def schedule_page():
+        with db_session() as conn:
+            rounds = conn.execute(
+                "SELECT * FROM rounds ORDER BY round_number ASC"
+            ).fetchall()
+            rounds_data = []
+            for r in rounds:
+                shifts = logic.get_shifts_for_round(conn, r["id"])
+                rounds_data.append({"round": dict(r), "shifts": [dict(s) for s in shifts]})
+            stats = logic.completion_stats(conn)
+            current = logic.get_current_pending_shift(conn)
+        return render_template(
+            "schedule.html",
+            rounds_data=rounds_data,
+            stats=stats,
+            current=current,
+        )
+
+    @app.route("/history")
+    def history_page():
+        with db_session() as conn:
+            payload = logic.history_payload(conn)
+        return render_template("history.html", **payload)
+
+    @app.route("/preferences", methods=["GET", "POST"])
+    def preferences_page():
+        with db_session(immediate=True) as conn:
+            members = [dict(m) for m in logic.ordered_members(conn)]
+            selected_id = request.values.get("member_id") or request.form.get("member_id")
+            selected_id_int = int(selected_id) if selected_id and str(selected_id).isdigit() else None
+
+            if request.method == "POST" and selected_id_int:
+                prefer_any = request.form.get("prefer_any") == "1"
+                p1 = request.form.get("partner1") or ""
+                p2 = request.form.get("partner2") or ""
+                partner1_id = int(p1) if p1.isdigit() else None
+                partner2_id = int(p2) if p2.isdigit() else None
+                if prefer_any:
+                    partner1_id = partner2_id = None
+                else:
+                    ids = [x for x in [partner1_id, partner2_id] if x]
+                    if not ids:
+                        flash("请选择 1–2 名希望合作的搭档，或勾选「都可以」", "error")
+                        return redirect(url_for("preferences_page", member_id=selected_id_int))
+                    if partner1_id == partner2_id:
+                        partner2_id = None
+                conn.execute(
+                    """
+                    INSERT INTO preferences
+                        (member_id, prefer_any, partner1_id, partner2_id, updated_at)
+                    VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT(member_id) DO UPDATE SET
+                        prefer_any = excluded.prefer_any,
+                        partner1_id = excluded.partner1_id,
+                        partner2_id = excluded.partner2_id,
+                        updated_at = excluded.updated_at
+                    """,
+                    (
+                        selected_id_int,
+                        1 if prefer_any else 0,
+                        partner1_id,
+                        partner2_id,
+                        utc_now(),
+                    ),
+                )
+                flash("搭档偏好已保存（后续重新排班时优先考虑）", "ok")
+                return redirect(url_for("preferences_page", member_id=selected_id_int))
+
+            pref = None
+            others = members
+            if selected_id_int:
+                pref = conn.execute(
+                    "SELECT * FROM preferences WHERE member_id = ?",
+                    (selected_id_int,),
+                ).fetchone()
+                others = [m for m in members if m["id"] != selected_id_int]
+        return render_template(
+            "preferences.html",
+            members=members,
+            others=others,
+            selected_id=selected_id_int,
+            pref=dict(pref) if pref else None,
+        )
+
+    @app.route("/swap", methods=["GET", "POST"])
+    def swap_page():
+        error = None
+        with db_session(immediate=True) as conn:
+            form_opts = logic.swap_form_options(conn)
+            current = form_opts["current"]
+            recent = [
+                dict(x)
+                for x in conn.execute(
+                    """
+                    SELECT sr.*, r.round_number
+                    FROM swap_records sr
+                    JOIN rounds r ON r.id = sr.round_id
+                    ORDER BY sr.id DESC
+                    LIMIT 10
+                    """
+                ).fetchall()
+            ]
+            if request.method == "POST" and current:
+                try:
+                    leave_id = int(request.form.get("leave_member_id") or 0)
+                    enter_id = int(request.form.get("enter_member_id") or 0)
+                except ValueError:
+                    error = "请选择有效的人员"
+                else:
+                    result = logic.apply_person_swap(conn, leave_id, enter_id)
+                    if result.get("ok"):
+                        flash(result["message"], "ok")
+                        return redirect(url_for("swap_page"))
+                    error = result.get("error") or "调班失败"
+            round_number = current["round_number"] if current else None
+        return render_template(
+            "swap.html",
+            current=current,
+            leave_options=form_opts["leave_options"],
+            enter_options=form_opts["enter_options"],
+            recent=recent,
+            error=error,
+            round_number=round_number,
+        )
+
+    @app.route("/admin", methods=["GET", "POST"])
+    def admin_page():
+        with db_session(immediate=True) as conn:
+            members = [dict(m) for m in logic.ordered_members(conn)]
+            round_count = conn.execute("SELECT COUNT(*) AS c FROM rounds").fetchone()["c"]
+            if request.method == "POST":
+                action = request.form.get("action")
+                if action == "update_names":
+                    for m in members:
+                        mid = m["id"]
+                        name = (request.form.get(f"name_{mid}") or "").strip()
+                        if not name:
+                            flash("姓名不能为空", "error")
+                            return redirect(url_for("admin_page"))
+                        conn.execute(
+                            "UPDATE members SET name = ? WHERE id = ?",
+                            (name, mid),
+                        )
+                    flash("姓名已更新", "ok")
+                    return redirect(url_for("admin_page"))
+                if action == "reset_schedule":
+                    if not _check_admin_password(request.form.get("admin_password")):
+                        flash("管理员密码错误", "error")
+                        return redirect(url_for("admin_page"))
+                    result = history_log.reset_to_default(conn)
+                    if result.get("ok"):
+                        flash(result.get("message") or "已恢复默认排班表（已洗记录保留）", "ok")
+                    else:
+                        flash(result.get("error") or "恢复失败", "error")
+                    return redirect(url_for("admin_page"))
+
+        return render_template(
+            "admin.html",
+            members=members,
+            round_count=round_count,
+            planned_rounds=config.TOTAL_ROUNDS,
+        )
+
+    @app.post("/api/complete")
+    def api_complete():
+        payload = request.get_json(silent=True) or {}
+        shift_id = payload.get("shift_id") or request.form.get("shift_id")
+        actor_id = payload.get("actor_id") or request.form.get("actor_id")
+        try:
+            shift_id_int = int(shift_id) if shift_id not in (None, "") else None
+        except (TypeError, ValueError):
+            return jsonify({"ok": False, "error": "班次无效"}), 400
+        try:
+            actor_id_int = int(actor_id) if actor_id not in (None, "") else None
+        except (TypeError, ValueError):
+            actor_id_int = None
+        with db_session(immediate=True) as conn:
+            result = logic.complete_current_shift(conn, actor_id_int, shift_id_int)
+        status = 200 if result.get("ok") else 400
+        return jsonify(result), status
+
+    @app.post("/api/undo")
+    def api_undo():
+        payload = request.get_json(silent=True) or {}
+        password = payload.get("admin_password") or request.form.get("admin_password")
+        if not _check_admin_password(password):
+            return jsonify({"ok": False, "error": "管理员密码错误"}), 403
+        with db_session(immediate=True) as conn:
+            result = history_log.undo_last(conn)
+        status = 200 if result.get("ok") else 400
+        return jsonify(result), status
+
+    @app.get("/api/state")
+    def api_state():
+        with db_session() as conn:
+            current = logic.get_current_pending_shift(conn)
+            adjacent = logic.get_adjacent_shifts(conn, current)
+            undoable = history_log.latest_undoable(conn)
+        return jsonify(
+            {
+                "ok": True,
+                "current": current,
+                "previous": adjacent.get("previous"),
+                "next": adjacent.get("next"),
+                "waiting_next_round": adjacent.get("waiting_next_round"),
+                "can_undo": undoable is not None,
+            }
+        )
+
+    @app.context_processor
+    def inject_globals():
+        return {"app_title": "实验室洗玻璃轮班"}
+
+    return app
+
+
+app = create_app()
+
+
+if __name__ == "__main__":
+    print(f"实验室洗玻璃轮班 启动于 http://{config.HOST}:{config.PORT}")
+    print("无需登录，打开网页即可使用")
+    app.run(host=config.HOST, port=config.PORT, debug=False, threaded=True)

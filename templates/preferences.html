@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}搭档偏好 · {{ app_title }}{% endblock %}
+{% block content %}
+<section class="page">
+  <h1 class="page-title">填写搭档偏好</h1>
+  <p class="muted">先选择你的名字。可从名单选 1–2 名希望合作的搭档，或选「都可以」。重新排班时会优先考虑。</p>
+
+  <form method="get" class="stack-form panel">
+    <label>
+      <span>我是</span>
+      <select name="member_id" onchange="this.form.submit()">
+        <option value="">请选择你的名字</option>
+        {% for m in members %}
+        <option value="{{ m.id }}" {% if selected_id == m.id %}selected{% endif %}>{{ m.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+  </form>
+
+  {% if selected_id %}
+  <form method="post" class="stack-form panel" id="pref-form">
+    <input type="hidden" name="member_id" value="{{ selected_id }}">
+    <label class="check-row">
+      <input type="checkbox" name="prefer_any" value="1" id="prefer-any"
+        {% if not pref or pref.prefer_any %}checked{% endif %}>
+      <span>都可以（无特定搭档偏好）</span>
+    </label>
+
+    <div id="partner-fields" class="partner-fields">
+      <label>
+        <span>希望合作的搭档 1</span>
+        <select name="partner1" id="partner1">
+          <option value="">未选择</option>
+          {% for m in others %}
+          <option value="{{ m.id }}" {% if pref and pref.partner1_id == m.id %}selected{% endif %}>{{ m.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>
+        <span>希望合作的搭档 2（可选）</span>
+        <select name="partner2" id="partner2">
+          <option value="">未选择</option>
+          {% for m in others %}
+          <option value="{{ m.id }}" {% if pref and pref.partner2_id == m.id %}selected{% endif %}>{{ m.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </div>
+
+    <button type="submit" class="btn btn-primary btn-block">保存偏好</button>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    const any = document.getElementById('prefer-any');
+    const fields = document.getElementById('partner-fields');
+    if (!any || !fields) return;
+    function sync() {
+      fields.style.opacity = any.checked ? '0.45' : '1';
+      fields.querySelectorAll('select').forEach(el => { el.disabled = any.checked; });
+    }
+    any.addEventListener('change', sync);
+    sync();
+  })();
+</script>
+{% endblock %}

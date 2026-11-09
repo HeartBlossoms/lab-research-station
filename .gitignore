@@ -1,0 +1,14 @@
+.venv/
+vendor/
+__pycache__/
+*.pyc
+*.pyo
+data/*.db
+data/*.db-*
+.DS_Store
+*.log
+scripts/__pycache__/
+# 本地测试库与临时文件
+data/acceptance.db*
+# 体积较大的离线 wheel，部署前在本机下载即可
+wheels_aarch64/

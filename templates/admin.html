@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}设置 · {{ app_title }}{% endblock %}
+{% block content %}
+<section class="page">
+  <h1 class="page-title">设置</h1>
+  <p class="muted">打开即可查看与完成本次。撤销、恢复默认班表需要管理员密码。</p>
+
+  <section class="panel">
+    <h2 class="panel-title">成员姓名（共 {{ members|length }} 人）</h2>
+    <form method="post" class="stack-form">
+      <input type="hidden" name="action" value="update_names">
+      {% for m in members %}
+      <label>
+        <span>{{ m.code }}</span>
+        <input type="text" name="name_{{ m.id }}" value="{{ m.name }}" required>
+      </label>
+      {% endfor %}
+      <button type="submit" class="btn btn-primary btn-block">保存姓名</button>
+    </form>
+  </section>
+
+  <section class="panel">
+    <h2 class="panel-title">恢复默认排班表</h2>
+    <p class="muted small">
+      <strong>已点过「完成本次」的班次会保留</strong>（谁洗过、什么时候洗过都算事实）。
+      一键恢复只把<strong>后面还没洗的班次</strong>还原成默认排班；不会把已经洗过的记录清掉。
+    </p>
+    <form method="post" class="stack-form" onsubmit="return confirm('确定恢复默认排班？已洗过的记录会保留，只重置后面未洗的班次。');">
+      <input type="hidden" name="action" value="reset_schedule">
+      <label>
+        <span>管理员密码</span>
+        <input type="password" name="admin_password" required placeholder="请输入管理员密码" autocomplete="current-password">
+      </label>
+      <button type="submit" class="btn btn-secondary btn-block">一键恢复默认排班表</button>
+    </form>
+  </section>
+</section>
+{% endblock %}

@@ -1,0 +1,927 @@
+"""排班生成、完成班次、单人调班。"""
+from __future__ import annotations
+
+import itertools
+import sqlite3
+from typing import Any
+
+import config
+import history_log
+from db import utc_now
+
+
+def ordered_members(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute(
+        """
+        SELECT * FROM members
+        WHERE active = 1
+        ORDER BY sort_order ASC, id ASC
+        """
+    ).fetchall()
+
+
+def member_map(conn: sqlite3.Connection) -> dict[int, sqlite3.Row]:
+    return {row["id"]: row for row in ordered_members(conn)}
+
+
+def name_to_id(conn: sqlite3.Connection) -> dict[str, int]:
+    return {row["name"]: row["id"] for row in ordered_members(conn)}
+
+
+def pair_label(conn: sqlite3.Connection, m1: int, m2: int) -> str:
+    names = member_map(conn)
+    return f"{names[m1]['name']} + {names[m2]['name']}"
+
+
+def build_shifts_from_order(member_ids: list[int]) -> list[tuple[int, int]]:
+    """标准 7 班模板：A+B → C+D → E+F → G+A → B+C → D+E → F+G。"""
+    n = len(member_ids)
+    if n != config.SHIFTS_PER_ROUND:
+        raise ValueError(f"需要恰好 {config.SHIFTS_PER_ROUND} 名成员，当前 {n} 人")
+    shifts: list[tuple[int, int]] = []
+    for k in range(n):
+        i1 = (2 * k) % n
+        i2 = (2 * k + 1) % n
+        shifts.append((member_ids[i1], member_ids[i2]))
+    return shifts
+
+
+def avoid_pair_sets(conn: sqlite3.Connection) -> list[frozenset[int]]:
+    mapping = name_to_id(conn)
+    result: list[frozenset[int]] = []
+    for a, b in config.AVOID_PAIRS:
+        if a in mapping and b in mapping:
+            result.append(frozenset((mapping[a], mapping[b])))
+    return result
+
+
+def validate_shift_sequence(
+    shifts: list[tuple[int, int]],
+    previous_last: tuple[int, int] | None = None,
+    avoid_sets: list[frozenset[int]] | None = None,
+) -> tuple[bool, str]:
+    if len(shifts) != config.SHIFTS_PER_ROUND:
+        return False, "班次数必须为 7"
+
+    counts: dict[int, int] = {}
+    for i, (a, b) in enumerate(shifts):
+        if a == b:
+            return False, f"第 {i + 1} 班两人不能相同"
+        if avoid_sets and frozenset((a, b)) in avoid_sets:
+            return False, f"第 {i + 1} 班含需分开的搭档"
+        counts[a] = counts.get(a, 0) + 1
+        counts[b] = counts.get(b, 0) + 1
+        if i > 0 and set(shifts[i - 1]) & {a, b}:
+            return False, f"第 {i} 班与第 {i + 1} 班有人连续上岗"
+        if previous_last is not None and i == 0 and set(previous_last) & {a, b}:
+            return False, "与上一轮末班有人连续上岗"
+
+    if sorted(counts.values()) != [config.SHIFTS_PER_MEMBER] * config.SHIFTS_PER_ROUND:
+        return False, "每人每轮必须恰好上 2 班"
+    return True, ""
+
+
+def load_preferences(conn: sqlite3.Connection) -> dict[int, dict[str, Any]]:
+    rows = conn.execute("SELECT * FROM preferences").fetchall()
+    result: dict[int, dict[str, Any]] = {}
+    for row in rows:
+        partners = set()
+        if row["partner1_id"]:
+            partners.add(row["partner1_id"])
+        if row["partner2_id"]:
+            partners.add(row["partner2_id"])
+        result[row["member_id"]] = {
+            "prefer_any": bool(row["prefer_any"]),
+            "partners": partners,
+        }
+    return result
+
+
+def preference_score(
+    shifts: list[tuple[int, int]],
+    prefs: dict[int, dict[str, Any]],
+) -> int:
+    score = 0
+    for a, b in shifts:
+        pa = prefs.get(a, {"prefer_any": True, "partners": set()})
+        pb = prefs.get(b, {"prefer_any": True, "partners": set()})
+        a_wants = (not pa["prefer_any"]) and (b in pa["partners"])
+        b_wants = (not pb["prefer_any"]) and (a in pb["partners"])
+        if a_wants and b_wants:
+            score += 3
+        elif a_wants or b_wants:
+            score += 1
+    return score
+
+
+def generate_schedule_with_previous(
+    conn: sqlite3.Connection,
+    previous_last: tuple[int, int] | None,
+    prefer_order: list[int] | None = None,
+) -> tuple[list[tuple[int, int]], dict[str, Any]]:
+    members = ordered_members(conn)
+    ids = [m["id"] for m in members]
+    prefs = load_preferences(conn)
+    avoid_sets = avoid_pair_sets(conn)
+
+    best: list[tuple[int, int]] | None = None
+    best_score = -1
+    best_order: list[int] | None = None
+    valid = 0
+
+    candidates: list[list[int]] = []
+    if prefer_order:
+        candidates.append(prefer_order)
+    # 旋转与反转提供多样轮次；再穷举补全
+    for r in range(len(ids)):
+        candidates.append(ids[r:] + ids[:r])
+        rev = list(reversed(ids))
+        candidates.append(rev[r:] + rev[:r])
+
+    seen: set[tuple[int, ...]] = set()
+    for order in candidates:
+        key = tuple(order)
+        if key in seen:
+            continue
+        seen.add(key)
+        shifts = build_shifts_from_order(order)
+        ok, _ = validate_shift_sequence(shifts, previous_last, avoid_sets)
+        if not ok:
+            continue
+        valid += 1
+        score = preference_score(shifts, prefs)
+        # 轻微偏好「与 prefer_order 接近」
+        if prefer_order and order == prefer_order:
+            score += 10
+        if score > best_score:
+            best_score = score
+            best = shifts
+            best_order = order
+
+    if best is None:
+        for order in itertools.permutations(ids):
+            shifts = build_shifts_from_order(list(order))
+            ok, _ = validate_shift_sequence(shifts, previous_last, avoid_sets)
+            if not ok:
+                continue
+            valid += 1
+            score = preference_score(shifts, prefs)
+            if score > best_score:
+                best_score = score
+                best = shifts
+                best_order = list(order)
+
+    if best is None:
+        for order in itertools.permutations(ids):
+            shifts = build_shifts_from_order(list(order))
+            ok, _ = validate_shift_sequence(shifts, None, avoid_sets)
+            if not ok:
+                continue
+            score = preference_score(shifts, prefs)
+            if score > best_score:
+                best_score = score
+                best = shifts
+                best_order = list(order)
+                valid += 1
+        if best is None:
+            raise ValueError("无法生成满足规则的班表（含需分开的搭档约束）")
+
+    return best, {
+        "score": best_score,
+        "valid": valid,
+        "order_ids": best_order,
+        "previous_last": previous_last,
+        "cross_round_relaxed": previous_last is not None
+        and not validate_shift_sequence(best, previous_last, avoid_sets)[0],
+    }
+
+
+def insert_round(
+    conn: sqlite3.Connection,
+    round_number: int,
+    shifts: list[tuple[int, int]],
+    status: str = "published",
+) -> int:
+    now = utc_now()
+    cur = conn.execute(
+        """
+        INSERT INTO rounds (round_number, status, created_at, published_at)
+        VALUES (?, ?, ?, ?)
+        """,
+        (round_number, status, now, now if status == "published" else None),
+    )
+    round_id = cur.lastrowid
+    for idx, (m1, m2) in enumerate(shifts, start=1):
+        conn.execute(
+            """
+            INSERT INTO shifts (round_id, shift_number, member1_id, member2_id, status)
+            VALUES (?, ?, ?, ?, 'pending')
+            """,
+            (round_id, idx, m1, m2),
+        )
+    return int(round_id)
+
+
+def bootstrap_schedule(conn: sqlite3.Connection) -> dict[str, Any]:
+    """初始化默认班表：吴劲锐+王鹏超、韩旭+卢新福已洗；当前崔颖璇+申亚杰；预排 14 轮。"""
+    history_log.ensure_history_tables(conn)
+    conn.execute("DELETE FROM swap_records")
+    conn.execute("DELETE FROM shifts")
+    conn.execute("DELETE FROM rounds")
+    conn.execute("DELETE FROM action_log")
+
+    mapping = name_to_id(conn)
+    missing = [m["name"] for m in config.MEMBERS if m["name"] not in mapping]
+    if missing:
+        raise ValueError(f"名单缺失：{missing}")
+
+    base_order = [mapping[m["name"]] for m in config.MEMBERS]
+    round1_shifts = build_shifts_from_order(base_order)
+    ok, msg = validate_shift_sequence(round1_shifts, None)
+    if not ok:
+        raise ValueError(msg)
+
+    rid1 = insert_round(conn, 1, round1_shifts, "published")
+
+    for item in config.INITIAL_COMPLETED:
+        conn.execute(
+            """
+            UPDATE shifts
+            SET status = 'completed', completed_at = ?, completed_by = member1_id
+            WHERE round_id = ? AND shift_number = ?
+            """,
+            (item["completed_at"], rid1, item["shift_number"]),
+        )
+
+    # 后续班次尽量拆开刘渝凡 / 吴劲锐
+    separate_avoid_pairs_in_round(conn, rid1)
+
+    last = conn.execute(
+        """
+        SELECT member1_id, member2_id FROM shifts
+        WHERE round_id = ? AND shift_number = ?
+        """,
+        (rid1, config.SHIFTS_PER_ROUND),
+    ).fetchone()
+    previous_last = (last["member1_id"], last["member2_id"])
+
+    created = [1]
+    for round_number in range(2, config.TOTAL_ROUNDS + 1):
+        rotate = (round_number - 1) % 7
+        prefer = base_order[rotate:] + base_order[:rotate]
+        if round_number > 7:
+            prefer = list(reversed(prefer))
+        shifts, _meta = generate_schedule_with_previous(conn, previous_last, prefer)
+        insert_round(conn, round_number, shifts, "published")
+        previous_last = shifts[-1]
+        created.append(round_number)
+
+    history_log.save_named_snapshot(conn, "default")
+    history_log.log_action(
+        conn,
+        "init",
+        "初始化默认班表：吴劲锐+王鹏超、韩旭+卢新福已洗；当前崔颖璇+申亚杰；已预排 14 轮",
+        {},
+    )
+    conn.execute(
+        "INSERT OR REPLACE INTO meta (key, value) VALUES ('bootstrapped', ?)",
+        (utc_now(),),
+    )
+    conn.execute(
+        "INSERT OR REPLACE INTO meta (key, value) VALUES ('avoid_liu_wu_v1', ?)",
+        (utc_now(),),
+    )
+    conn.execute(
+        "INSERT OR REPLACE INTO meta (key, value) VALUES ('default_v3_two_done', ?)",
+        (utc_now(),),
+    )
+    return {"rounds": created, "round1_id": rid1}
+
+
+def ensure_schedule_ready(conn: sqlite3.Connection) -> None:
+    history_log.ensure_history_tables(conn)
+    count = conn.execute("SELECT COUNT(*) AS c FROM rounds").fetchone()["c"]
+    if count == 0:
+        bootstrap_schedule(conn)
+        return
+
+    # 升级到最新默认事实进度，并刷新可恢复的默认快照
+    flag = conn.execute(
+        "SELECT value FROM meta WHERE key = 'default_v3_two_done'"
+    ).fetchone()
+    if not flag:
+        bootstrap_schedule(conn)
+        return
+
+    if not history_log.load_named_snapshot(conn, "default"):
+        history_log.save_named_snapshot(conn, "default")
+
+
+def get_round(conn: sqlite3.Connection, round_id: int) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM rounds WHERE id = ?", (round_id,)).fetchone()
+
+
+def get_shifts_for_round(conn: sqlite3.Connection, round_id: int) -> list[sqlite3.Row]:
+    return conn.execute(
+        """
+        SELECT s.*,
+               m1.name AS member1_name, m1.code AS member1_code,
+               m2.name AS member2_name, m2.code AS member2_code
+        FROM shifts s
+        JOIN members m1 ON m1.id = s.member1_id
+        JOIN members m2 ON m2.id = s.member2_id
+        WHERE s.round_id = ?
+        ORDER BY s.shift_number
+        """,
+        (round_id,),
+    ).fetchall()
+
+
+def get_current_pending_shift(conn: sqlite3.Connection) -> dict[str, Any] | None:
+    row = conn.execute(
+        """
+        SELECT s.*, r.round_number, r.id AS round_id,
+               m1.name AS member1_name, m1.code AS member1_code,
+               m2.name AS member2_name, m2.code AS member2_code
+        FROM rounds r
+        JOIN shifts s ON s.round_id = r.id
+        JOIN members m1 ON m1.id = s.member1_id
+        JOIN members m2 ON m2.id = s.member2_id
+        WHERE r.status = 'published' AND s.status = 'pending'
+        ORDER BY r.round_number ASC, s.shift_number ASC
+        LIMIT 1
+        """
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def get_adjacent_shifts(conn: sqlite3.Connection, current: dict[str, Any] | None) -> dict[str, Any]:
+    result: dict[str, Any] = {"previous": None, "next": None, "waiting_next_round": False}
+    if not current:
+        last_completed = conn.execute(
+            """
+            SELECT s.*, r.round_number,
+                   m1.name AS member1_name, m2.name AS member2_name
+            FROM shifts s
+            JOIN rounds r ON r.id = s.round_id
+            JOIN members m1 ON m1.id = s.member1_id
+            JOIN members m2 ON m2.id = s.member2_id
+            WHERE s.status = 'completed'
+            ORDER BY r.round_number DESC, s.shift_number DESC
+            LIMIT 1
+            """
+        ).fetchone()
+        result["previous"] = dict(last_completed) if last_completed else None
+        future = conn.execute(
+            """
+            SELECT * FROM rounds
+            WHERE status = 'published'
+            ORDER BY round_number ASC
+            LIMIT 1
+            """
+        ).fetchone()
+        if not future:
+            result["waiting_next_round"] = True
+        return result
+
+    prev = conn.execute(
+        """
+        SELECT s.*, r.round_number,
+               m1.name AS member1_name, m2.name AS member2_name
+        FROM shifts s
+        JOIN rounds r ON r.id = s.round_id
+        JOIN members m1 ON m1.id = s.member1_id
+        JOIN members m2 ON m2.id = s.member2_id
+        WHERE s.status = 'completed'
+          AND (
+            r.round_number < ?
+            OR (r.round_number = ? AND s.shift_number < ?)
+          )
+        ORDER BY r.round_number DESC, s.shift_number DESC
+        LIMIT 1
+        """,
+        (current["round_number"], current["round_number"], current["shift_number"]),
+    ).fetchone()
+    result["previous"] = dict(prev) if prev else None
+
+    nxt = conn.execute(
+        """
+        SELECT s.*, r.round_number,
+               m1.name AS member1_name, m2.name AS member2_name
+        FROM shifts s
+        JOIN rounds r ON r.id = s.round_id
+        JOIN members m1 ON m1.id = s.member1_id
+        JOIN members m2 ON m2.id = s.member2_id
+        WHERE r.status = 'published' AND s.status = 'pending'
+          AND (
+            r.round_number > ?
+            OR (r.round_number = ? AND s.shift_number > ?)
+          )
+        ORDER BY r.round_number ASC, s.shift_number ASC
+        LIMIT 1
+        """,
+        (current["round_number"], current["round_number"], current["shift_number"]),
+    ).fetchone()
+    if nxt:
+        result["next"] = dict(nxt)
+    else:
+        result["waiting_next_round"] = True
+    return result
+
+
+def round_progress_board(conn: sqlite3.Connection, round_id: int) -> list[dict[str, Any]]:
+    board = []
+    for m in ordered_members(conn):
+        prog = member_progress_in_round(conn, m["id"], round_id)
+        board.append({"id": m["id"], "name": m["name"], **prog})
+    return board
+
+
+def member_progress_in_round(conn: sqlite3.Connection, member_id: int, round_id: int) -> dict[str, int]:
+    total = conn.execute(
+        """
+        SELECT COUNT(*) AS c FROM shifts
+        WHERE round_id = ? AND (member1_id = ? OR member2_id = ?)
+        """,
+        (round_id, member_id, member_id),
+    ).fetchone()["c"]
+    done = conn.execute(
+        """
+        SELECT COUNT(*) AS c FROM shifts
+        WHERE round_id = ? AND status = 'completed'
+          AND (member1_id = ? OR member2_id = ?)
+        """,
+        (round_id, member_id, member_id),
+    ).fetchone()["c"]
+    return {"done": done, "total": total}
+
+
+def complete_current_shift(
+    conn: sqlite3.Connection,
+    actor_id: int | None = None,
+    shift_id: int | None = None,
+) -> dict[str, Any]:
+    """完成本次：开放确认，按班次 ID 幂等，并发最多记一次。"""
+    if shift_id is not None:
+        row = conn.execute("SELECT * FROM shifts WHERE id = ?", (shift_id,)).fetchone()
+        if not row:
+            return {"ok": False, "error": "班次不存在", "code": "not_found"}
+    else:
+        current = get_current_pending_shift(conn)
+        if not current:
+            return {"ok": False, "error": "当前没有待洗班次", "code": "no_pending"}
+        row = conn.execute("SELECT * FROM shifts WHERE id = ?", (current["id"],)).fetchone()
+
+    if row["status"] == "completed":
+        return {
+            "ok": True,
+            "already_done": True,
+            "message": "该班已完成，未重复记账",
+            "shift_id": row["id"],
+        }
+
+    current = get_current_pending_shift(conn)
+    if not current or current["id"] != row["id"]:
+        latest = conn.execute("SELECT * FROM shifts WHERE id = ?", (row["id"],)).fetchone()
+        if latest["status"] == "completed":
+            return {
+                "ok": True,
+                "already_done": True,
+                "message": "该班已完成，未重复记账",
+                "shift_id": latest["id"],
+            }
+        return {
+            "ok": False,
+            "error": "班表已更新，请刷新后再确认当前班",
+            "code": "stale",
+        }
+
+    confirmer = actor_id
+    if confirmer is None:
+        confirmer = row["member1_id"]
+
+    now = utc_now()
+    conn.execute(
+        """
+        UPDATE shifts
+        SET status = 'completed', completed_at = ?, completed_by = ?
+        WHERE id = ? AND status = 'pending'
+        """,
+        (now, confirmer, row["id"]),
+    )
+    changed = conn.execute("SELECT changes() AS c").fetchone()["c"]
+    if changed == 0:
+        return {
+            "ok": True,
+            "already_done": True,
+            "message": "该班已完成，未重复记账",
+            "shift_id": row["id"],
+        }
+
+    pending_left = conn.execute(
+        """
+        SELECT COUNT(*) AS c FROM shifts
+        WHERE round_id = ? AND status = 'pending'
+        """,
+        (row["round_id"],),
+    ).fetchone()["c"]
+    if pending_left == 0:
+        conn.execute(
+            "UPDATE rounds SET status = 'completed' WHERE id = ?",
+            (row["round_id"],),
+        )
+
+    round_row = get_round(conn, row["round_id"])
+    round_number = round_row["round_number"] if round_row else 0
+    names = member_map(conn)
+    pair = f"{names[row['member1_id']]['name']} · {names[row['member2_id']]['name']}"
+    history_log.log_action(
+        conn,
+        "complete",
+        f"完成本次：第 {round_number} 轮第 {row['shift_number']} 班（{pair}）",
+        {
+            "shift_id": row["id"],
+            "round_id": row["round_id"],
+            "round_number": round_number,
+            "shift_number": row["shift_number"],
+            "round_was_completed": pending_left == 0,
+            "member1_id": row["member1_id"],
+            "member2_id": row["member2_id"],
+        },
+    )
+    return {
+        "ok": True,
+        "already_done": False,
+        "message": "已记录完成本次",
+        "shift_id": row["id"],
+        "round_completed": pending_left == 0,
+    }
+
+
+def find_member_pending_shift(
+    conn: sqlite3.Connection, round_id: int, member_id: int
+) -> sqlite3.Row | None:
+    return conn.execute(
+        """
+        SELECT * FROM shifts
+        WHERE round_id = ?
+          AND status = 'pending'
+          AND (member1_id = ? OR member2_id = ?)
+        ORDER BY shift_number ASC
+        LIMIT 1
+        """,
+        (round_id, member_id, member_id),
+    ).fetchone()
+
+
+def apply_person_swap(
+    conn: sqlite3.Connection,
+    leave_member_id: int,
+    enter_member_id: int,
+    *,
+    require_current_shift: bool = True,
+    record: bool = True,
+) -> dict[str, Any]:
+    """单人调班：两人互换，各自原搭档继续留在原班。默认只调最近（当前）班。"""
+    if leave_member_id == enter_member_id:
+        return {"ok": False, "error": "请选择两个不同的人"}
+
+    current = get_current_pending_shift(conn)
+    if not current:
+        return {"ok": False, "error": "当前没有进行中的轮次"}
+
+    round_id = current["round_id"]
+    if require_current_shift:
+        if leave_member_id not in (current["member1_id"], current["member2_id"]):
+            return {"ok": False, "error": "只能调当前最近这一班的人"}
+        sa = conn.execute(
+            "SELECT * FROM shifts WHERE id = ?", (current["id"],)
+        ).fetchone()
+    else:
+        sa = find_member_pending_shift(conn, round_id, leave_member_id)
+    sb = find_member_pending_shift(conn, round_id, enter_member_id)
+    if not sa:
+        return {"ok": False, "error": "要调走的人不在未完成班次中"}
+    if not sb:
+        return {"ok": False, "error": "换上来的人本轮没有更近的待洗班次可对调"}
+    if sa["id"] == sb["id"]:
+        return {"ok": False, "error": "两人已在同一班，无需对调"}
+
+    all_shifts = get_shifts_for_round(conn, round_id)
+    sequence = [(s["member1_id"], s["member2_id"]) for s in all_shifts]
+    ia = sa["shift_number"] - 1
+    ib = sb["shift_number"] - 1
+    before_a = sequence[ia]
+    before_b = sequence[ib]
+
+    def replace_person(pair: tuple[int, int], old: int, new: int) -> tuple[int, int]:
+        a, b = pair
+        if a == old:
+            return (new, b)
+        if b == old:
+            return (a, new)
+        raise ValueError("成员不在该班")
+
+    try:
+        sequence[ia] = replace_person(sequence[ia], leave_member_id, enter_member_id)
+        sequence[ib] = replace_person(sequence[ib], enter_member_id, leave_member_id)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
+
+    ok, reason = validate_shift_sequence(sequence, None, avoid_pair_sets(conn))
+    if not ok:
+        return {"ok": False, "error": f"调班后冲突：{reason}，当前班继续待办"}
+
+    # 跨轮：若动到第 1 班且本轮第 1 班仍 pending，检查与上一轮末班
+    if sa["shift_number"] == 1 or sb["shift_number"] == 1:
+        prev_round = conn.execute(
+            """
+            SELECT s.member1_id, s.member2_id
+            FROM rounds r
+            JOIN shifts s ON s.round_id = r.id AND s.shift_number = ?
+            WHERE r.round_number = (SELECT round_number - 1 FROM rounds WHERE id = ?)
+            """,
+            (config.SHIFTS_PER_ROUND, round_id),
+        ).fetchone()
+        if prev_round and set((prev_round["member1_id"], prev_round["member2_id"])) & set(
+            sequence[0]
+        ):
+            return {
+                "ok": False,
+                "error": "调班后与上一轮末班有人连续上岗，当前班继续待办",
+            }
+
+    conn.execute(
+        """
+        UPDATE shifts SET member1_id = ?, member2_id = ?
+        WHERE round_id = ? AND shift_number = ?
+        """,
+        (sequence[ia][0], sequence[ia][1], round_id, sa["shift_number"]),
+    )
+    conn.execute(
+        """
+        UPDATE shifts SET member1_id = ?, member2_id = ?
+        WHERE round_id = ? AND shift_number = ?
+        """,
+        (sequence[ib][0], sequence[ib][1], round_id, sb["shift_number"]),
+    )
+
+    names = member_map(conn)
+    leave_name = names[leave_member_id]["name"]
+    enter_name = names[enter_member_id]["name"]
+    before_a_label = pair_label(conn, before_a[0], before_a[1])
+    before_b_label = pair_label(conn, before_b[0], before_b[1])
+    after_a_label = pair_label(conn, sequence[ia][0], sequence[ia][1])
+    after_b_label = pair_label(conn, sequence[ib][0], sequence[ib][1])
+
+    if record:
+        conn.execute(
+            """
+            INSERT INTO swap_records
+                (round_id, shift_a_number, shift_b_number, before_a, before_b,
+                 after_a, after_b, participants, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                round_id,
+                sa["shift_number"],
+                sb["shift_number"],
+                before_a_label,
+                before_b_label,
+                after_a_label,
+                after_b_label,
+                f"{leave_name} ↔ {enter_name}（单人调班，搭档继续）",
+                utc_now(),
+            ),
+        )
+        history_log.log_action(
+            conn,
+            "swap",
+            f"调班：{leave_name} ↔ {enter_name}（搭档继续）",
+            {
+                "round_id": round_id,
+                "shift_a_number": sa["shift_number"],
+                "shift_b_number": sb["shift_number"],
+                "before_a": list(before_a),
+                "before_b": list(before_b),
+                "after_a": list(sequence[ia]),
+                "after_b": list(sequence[ib]),
+                "leave_name": leave_name,
+                "enter_name": enter_name,
+            },
+        )
+    return {
+        "ok": True,
+        "message": f"调班已生效：{leave_name} 与 {enter_name} 对调（搭档继续）。现为 {after_a_label}",
+        "after_a": after_a_label,
+        "after_b": after_b_label,
+    }
+
+
+def completion_stats(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    stats = []
+    for m in ordered_members(conn):
+        total = conn.execute(
+            """
+            SELECT COUNT(*) AS c FROM shifts
+            WHERE status = 'completed'
+              AND (member1_id = ? OR member2_id = ?)
+            """,
+            (m["id"], m["id"]),
+        ).fetchone()["c"]
+        stats.append(
+            {
+                "id": m["id"],
+                "code": m["code"],
+                "name": m["name"],
+                "completed_count": total,
+            }
+        )
+    return stats
+
+
+def history_payload(conn: sqlite3.Connection) -> dict[str, Any]:
+    history_log.ensure_history_tables(conn)
+    completed = conn.execute(
+        """
+        SELECT s.*, r.round_number,
+               m1.name AS member1_name, m2.name AS member2_name,
+               actor.name AS completed_by_name
+        FROM shifts s
+        JOIN rounds r ON r.id = s.round_id
+        JOIN members m1 ON m1.id = s.member1_id
+        JOIN members m2 ON m2.id = s.member2_id
+        LEFT JOIN members actor ON actor.id = s.completed_by
+        WHERE s.status = 'completed'
+        ORDER BY r.round_number DESC, s.shift_number DESC
+        """
+    ).fetchall()
+    swaps = conn.execute(
+        """
+        SELECT sr.*, r.round_number
+        FROM swap_records sr
+        JOIN rounds r ON r.id = sr.round_id
+        ORDER BY sr.created_at DESC, sr.id DESC
+        """
+    ).fetchall()
+    return {
+        "completions": [dict(x) for x in completed],
+        "swaps": [dict(x) for x in swaps],
+        "stats": completion_stats(conn),
+        "actions": history_log.list_actions(conn, limit=80),
+        "can_undo": history_log.latest_undoable(conn) is not None,
+    }
+
+
+def swap_form_options(conn: sqlite3.Connection) -> dict[str, Any]:
+    """调班只针对最近一班：调走的人=当前班两人；换上的人=其余五人。"""
+    current = get_current_pending_shift(conn)
+    if not current:
+        return {"leave_options": [], "enter_options": [], "current": None}
+    leave_options = [
+        {"member_id": current["member1_id"], "name": current["member1_name"]},
+        {"member_id": current["member2_id"], "name": current["member2_name"]},
+    ]
+    on_duty = {current["member1_id"], current["member2_id"]}
+    enter_options = [
+        {"member_id": m["id"], "name": m["name"]}
+        for m in ordered_members(conn)
+        if m["id"] not in on_duty
+    ]
+    return {
+        "leave_options": leave_options,
+        "enter_options": enter_options,
+        "current": current,
+    }
+
+
+def regenerate_future_rounds(conn: sqlite3.Connection, from_round: int = 2) -> dict[str, Any]:
+    """保留当前进度，按避开搭档约束重排后续轮次。"""
+    round1 = conn.execute(
+        "SELECT * FROM rounds WHERE round_number = 1"
+    ).fetchone()
+    if not round1:
+        return bootstrap_schedule(conn)
+
+    # 删除后续轮及关联
+    future_ids = [
+        r["id"]
+        for r in conn.execute(
+            "SELECT id FROM rounds WHERE round_number >= ?",
+            (from_round,),
+        ).fetchall()
+    ]
+    for rid in future_ids:
+        conn.execute("DELETE FROM swap_records WHERE round_id = ?", (rid,))
+        conn.execute("DELETE FROM shifts WHERE round_id = ?", (rid,))
+        conn.execute("DELETE FROM rounds WHERE id = ?", (rid,))
+
+    last = conn.execute(
+        """
+        SELECT member1_id, member2_id FROM shifts
+        WHERE round_id = ? AND shift_number = ?
+        """,
+        (round1["id"], config.SHIFTS_PER_ROUND),
+    ).fetchone()
+    previous_last = (last["member1_id"], last["member2_id"]) if last else None
+
+    base_order = [name_to_id(conn)[m["name"]] for m in config.MEMBERS]
+    created = []
+    for round_number in range(from_round, config.TOTAL_ROUNDS + 1):
+        rotate = (round_number - 1) % 7
+        prefer = base_order[rotate:] + base_order[:rotate]
+        if round_number > 7:
+            prefer = list(reversed(prefer))
+        shifts, _meta = generate_schedule_with_previous(conn, previous_last, prefer)
+        insert_round(conn, round_number, shifts, "published")
+        previous_last = shifts[-1]
+        created.append(round_number)
+    return {"rounds": created}
+
+
+def separate_avoid_pairs_in_round(conn: sqlite3.Connection, round_id: int) -> int:
+    """尽量拆开本轮未完成班次中需避开的搭档。"""
+    avoid_sets = avoid_pair_sets(conn)
+    if not avoid_sets:
+        return 0
+    fixed = 0
+    pending = [
+        dict(s)
+        for s in get_shifts_for_round(conn, round_id)
+        if s["status"] == "pending"
+    ]
+    for shift in pending:
+        pair = frozenset((shift["member1_id"], shift["member2_id"]))
+        if pair not in avoid_sets:
+            continue
+        leave_id = shift["member1_id"]
+        # 只与更后面的未完成班次对调，避免改动当前最近班
+        candidates = []
+        for other in pending:
+            if other["shift_number"] <= shift["shift_number"]:
+                continue
+            candidates.extend([other["member1_id"], other["member2_id"]])
+        for enter_id in candidates:
+            if enter_id == leave_id or enter_id in pair:
+                continue
+            result = _force_swap_between_shifts(
+                conn, round_id, leave_id, enter_id, shift["shift_number"]
+            )
+            if result.get("ok"):
+                fixed += 1
+                break
+    return fixed
+
+
+def _force_swap_between_shifts(
+    conn: sqlite3.Connection,
+    round_id: int,
+    leave_member_id: int,
+    enter_member_id: int,
+    leave_shift_number: int,
+) -> dict[str, Any]:
+    sa = conn.execute(
+        """
+        SELECT * FROM shifts
+        WHERE round_id = ? AND shift_number = ? AND status = 'pending'
+        """,
+        (round_id, leave_shift_number),
+    ).fetchone()
+    sb = find_member_pending_shift(conn, round_id, enter_member_id)
+    if not sa or not sb or sa["id"] == sb["id"]:
+        return {"ok": False}
+    if leave_member_id not in (sa["member1_id"], sa["member2_id"]):
+        return {"ok": False}
+
+    all_shifts = get_shifts_for_round(conn, round_id)
+    sequence = [(s["member1_id"], s["member2_id"]) for s in all_shifts]
+    ia = sa["shift_number"] - 1
+    ib = sb["shift_number"] - 1
+
+    def replace_person(pair: tuple[int, int], old: int, new: int) -> tuple[int, int]:
+        a, b = pair
+        if a == old:
+            return (new, b)
+        if b == old:
+            return (a, new)
+        raise ValueError("no")
+
+    try:
+        sequence[ia] = replace_person(sequence[ia], leave_member_id, enter_member_id)
+        sequence[ib] = replace_person(sequence[ib], enter_member_id, leave_member_id)
+    except ValueError:
+        return {"ok": False}
+
+    ok, _ = validate_shift_sequence(sequence, None, avoid_pair_sets(conn))
+    if not ok:
+        return {"ok": False}
+
+    conn.execute(
+        "UPDATE shifts SET member1_id = ?, member2_id = ? WHERE round_id = ? AND shift_number = ?",
+        (sequence[ia][0], sequence[ia][1], round_id, sa["shift_number"]),
+    )
+    conn.execute(
+        "UPDATE shifts SET member1_id = ?, member2_id = ? WHERE round_id = ? AND shift_number = ?",
+        (sequence[ib][0], sequence[ib][1], round_id, sb["shift_number"]),
+    )
+    return {"ok": True}
