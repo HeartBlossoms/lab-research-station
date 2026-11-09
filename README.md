@@ -160,7 +160,7 @@ lab-glass-duty/
   db.py / schedule_logic.py / history_log.py
   templates/ static/
   data/schedule.db       # 运行后生成（勿随意删生产库）
-  wheels_aarch64/        # 3588 离线依赖轮子
+  wheels_aarch64/        # 3588 离线依赖轮子（本地生成，不进 Git）
   scripts/deploy_to_3588.py
   start.bat / start.ps1  # Windows 启动
   使用说明.md             # 面向实验室同学的短说明
