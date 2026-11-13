@@ -190,31 +190,6 @@
       <a href="{{ url_for('history_page', duty='magnet') }}">历史记录</a>
     </div>
 
-    <section class="panel wash-steps">
-      <h2 class="panel-title">
-        <span>洗磁子步骤</span>
-        <span class="protocol-tag">Protocol</span>
-      </h2>
-      <ol class="step-list">
-        <li>
-          <strong>手洗（碱液）</strong>
-          <span class="step-note">用<span class="step-em">碱液</span>手工清洗，冲净后再进入超声</span>
-        </li>
-        <li>
-          <strong>超声波清洗</strong>
-          <p class="step-callout">记得预热超声波设备</p>
-          <span class="step-note">预热后按下列顺序各超声 <em>30 分钟以上</em></span>
-          <ol class="step-sublist">
-            <li><span class="solute-idx">01</span><span class="solute-name">碱液</span><span class="solute-time">≥ 30 min</span></li>
-            <li><span class="solute-idx">02</span><span class="solute-name">去离子水</span><span class="solute-time">≥ 30 min</span></li>
-            <li><span class="solute-idx">03</span><span class="solute-name">酒精</span><span class="solute-time">≥ 30 min</span></li>
-            <li><span class="solute-idx">04</span><span class="solute-name">去离子水（第 1 遍）</span><span class="solute-time">≥ 30 min</span></li>
-            <li><span class="solute-idx">05</span><span class="solute-name">去离子水（第 2 遍）</span><span class="solute-time">≥ 30 min</span></li>
-          </ol>
-        </li>
-      </ol>
-    </section>
-
     {% if magnet_board %}
     <section class="panel">
       <h2 class="panel-title">本轮进度（每人 2 次）</h2>
