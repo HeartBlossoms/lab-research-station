@@ -78,10 +78,8 @@
       btn.setAttribute("aria-selected", active ? "true" : "false");
     });
 
-    qsa(".bottom-nav a, a[href]").forEach(function (a) {
+    qsa("a[data-duty-link]").forEach(function (a) {
       var href = a.getAttribute("href");
-      if (!href || href.charAt(0) !== "/") return;
-      if (href.indexOf("/static/") === 0) return;
       a.setAttribute("href", withDuty(href, duty));
     });
   }

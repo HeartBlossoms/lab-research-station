@@ -2,7 +2,7 @@
 {% block title %}{{ step.title }} · {{ app_title }}{% endblock %}
 {% block content %}
 <article class="page experiment-procedure">
-  <a class="experiment-back" href="{{ url_for('experiments_page', duty=duty) }}">← 实验流程</a>
+  <a class="experiment-back" href="{{ url_for('experiments_page') }}">← 实验流程</a>
   <h1 class="page-title">{{ step.title }}</h1>
   {% if step.template %}
     {% include step.template %}

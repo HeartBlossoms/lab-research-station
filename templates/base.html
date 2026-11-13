@@ -6,20 +6,27 @@
   <meta name="theme-color" content="#6366f1">
   <title>{% block title %}{{ app_title }}{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/fonts.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='20261114') }}">
   {% block head %}{% endblock %}
 </head>
 <body data-duty="{{ duty }}">
-  {% set on_experiments = request.endpoint in ('experiments_page', 'experiment_step') %}
-  <div class="app-shell{% if on_experiments %} experiment-shell{% endif %}">
+  {% set endpoint = request.endpoint %}
+  {% set on_duty = endpoint in ('duty_page', 'schedule_page', 'history_page', 'swap_page', 'admin_page', 'preferences_page') %}
+  {% set on_experiments = endpoint in ('experiments_page', 'experiment_step') %}
+  <div class="app-shell {{ 'duty-shell' if on_duty else 'directory-shell' }}">
     <header class="topbar">
-      <a href="{{ url_for('index', duty=duty) }}" class="brand-link">{{ app_title }}</a>
+      <a href="{{ url_for('index') }}" class="brand-link">{{ app_title }}</a>
+      <nav class="site-nav" aria-label="主导航">
+        <a href="{{ url_for('index') }}"{% if endpoint == 'index' %} aria-current="page"{% endif %}>首页</a>
+        <a href="{{ url_for('duty_page', duty=duty) if on_duty else url_for('duty_page') }}"{% if on_duty %} data-duty-link aria-current="{{ 'page' if endpoint == 'duty_page' else 'location' }}"{% endif %}>实验室值日</a>
+        <a href="{{ url_for('experiments_page') }}"{% if on_experiments %} aria-current="{{ 'page' if endpoint == 'experiments_page' else 'location' }}"{% endif %}>实验流程</a>
+      </nav>
     </header>
 
-    {% if not on_experiments %}
+    {% if on_duty %}
     <div class="duty-switch" role="tablist" aria-label="排班类型"
       data-server-duty="{{ duty }}"
-      data-page-mode="{% if request.endpoint in ('index', 'schedule_page', 'history_page') %}panels{% else %}server{% endif %}">
+      data-page-mode="{% if endpoint in ('duty_page', 'schedule_page', 'history_page') %}panels{% else %}server{% endif %}">
       <button type="button" class="duty-switch-btn {% if duty == 'glass' %}active{% endif %}"
         role="tab" aria-selected="{{ 'true' if duty == 'glass' else 'false' }}"
         data-duty="glass">洗玻璃排班</button>
@@ -43,16 +50,17 @@
       {% block content %}{% endblock %}
     </main>
 
-    <nav class="bottom-nav" aria-label="主导航">
-      <a href="{{ url_for('index', duty=duty) }}" class="nav-item {% if request.endpoint == 'index' %}active{% endif %}" data-nav="index">首页</a>
-      <a href="{{ url_for('schedule_page', duty=duty) }}" class="nav-item {% if request.endpoint == 'schedule_page' %}active{% endif %}" data-nav="schedule">班表</a>
-      <a href="{{ url_for('history_page', duty=duty) }}" class="nav-item {% if request.endpoint == 'history_page' %}active{% endif %}" data-nav="history">历史</a>
-      <a href="{{ url_for('swap_page', duty=duty) }}" class="nav-item {% if request.endpoint == 'swap_page' %}active{% endif %}" data-nav="swap">调班</a>
-      <a href="{{ url_for('admin_page', duty=duty) }}" class="nav-item {% if request.endpoint == 'admin_page' %}active{% endif %}" data-nav="admin">设置</a>
-      <a href="{{ url_for('experiments_page', duty=duty) }}" class="nav-item{% if on_experiments %} active{% endif %}" aria-label="实验流程"{% if request.endpoint == 'experiments_page' %} aria-current="page"{% endif %}>实验</a>
+    {% if on_duty %}
+    <nav class="bottom-nav" aria-label="值日导航">
+      {% for target, label in [('duty_page', '当前值日'), ('schedule_page', '班表'), ('swap_page', '调班'), ('history_page', '历史'), ('admin_page', '设置')] %}
+      <a href="{{ url_for(target, duty=duty) }}" class="nav-item{% if endpoint == target %} active{% endif %}" data-duty-link{% if endpoint == target %} aria-current="page"{% endif %}>{{ label }}</a>
+      {% endfor %}
     </nav>
+    {% endif %}
   </div>
-  <script src="{{ url_for('static', filename='js/app.js') }}?v=20261113e"></script>
+  {% if on_duty %}
+  <script src="{{ url_for('static', filename='js/app.js', v='20261114') }}"></script>
+  {% endif %}
   {% block scripts %}{% endblock %}
 </body>
 </html>

@@ -44,10 +44,16 @@ def create_app() -> Flask:
     @app.route("/login", methods=["GET", "POST"])
     @app.route("/logout", methods=["GET", "POST"])
     def legacy_auth_gone():
-        return redirect(url_for("index"))
+        return redirect(url_for("duty_page"))
 
-    @app.route("/")
+    @app.get("/")
     def index():
+        if request.args.get("duty", "").strip().lower() in ("glass", "magnet"):
+            return redirect(url_for("duty_page", duty=_duty_mode()))
+        return render_template("index.html")
+
+    @app.get("/duty")
+    def duty_page():
         with db_session() as conn:
             history_log.ensure_history_tables(conn)
             current = logic.get_current_pending_shift(conn)
@@ -67,7 +73,6 @@ def create_app() -> Flask:
                 if last_round:
                     board = logic.round_progress_board(conn, last_round["id"])
             stats = logic.completion_stats(conn)
-            total_rounds = conn.execute("SELECT COUNT(*) AS c FROM rounds").fetchone()["c"]
             undoable = history_log.latest_undoable(conn)
             magnet_current = magnet.get_current_magnet_shift(conn)
             magnet_adj = magnet.get_adjacent_magnet(conn, magnet_current)
@@ -76,14 +81,13 @@ def create_app() -> Flask:
             magnet_stats = magnet.magnet_completion_stats(conn)
             magnet_undoable = magnet.latest_magnet_undoable(conn)
         return render_template(
-            "index.html",
+            "duty.html",
             current=current,
             previous=adjacent.get("previous"),
             next_shift=adjacent.get("next"),
             waiting_next_round=adjacent.get("waiting_next_round"),
             board=board,
             stats=stats,
-            total_rounds=total_rounds,
             planned_rounds=config.TOTAL_ROUNDS,
             can_undo=undoable is not None,
             undo_hint=undoable["summary"] if undoable else "",
@@ -100,6 +104,7 @@ def create_app() -> Flask:
         )
 
     @app.route("/schedule")
+    @app.get("/duty/schedule")
     def schedule_page():
         with db_session() as conn:
             current = logic.get_current_pending_shift(conn)
@@ -142,6 +147,7 @@ def create_app() -> Flask:
         )
 
     @app.route("/history")
+    @app.get("/duty/history")
     def history_page():
         with db_session() as conn:
             payload = logic.history_payload(conn)
@@ -160,6 +166,7 @@ def create_app() -> Flask:
         return render_template("experiments/step.html", step=step)
 
     @app.route("/preferences", methods=["GET", "POST"])
+    @app.route("/duty/preferences", methods=["GET", "POST"])
     def preferences_page():
         with db_session(immediate=True) as conn:
             members = [dict(m) for m in logic.ordered_members(conn)]
@@ -233,6 +240,7 @@ def create_app() -> Flask:
         )
 
     @app.route("/swap", methods=["GET", "POST"])
+    @app.route("/duty/swap", methods=["GET", "POST"])
     def swap_page():
         error = None
         duty = _duty_mode()
@@ -298,6 +306,7 @@ def create_app() -> Flask:
         )
 
     @app.route("/admin", methods=["GET", "POST"])
+    @app.route("/duty/admin", methods=["GET", "POST"])
     def admin_page():
         with db_session(immediate=True) as conn:
             members = [dict(m) for m in logic.ordered_members(conn)]
