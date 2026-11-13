@@ -10,17 +10,13 @@
   {% block head %}{% endblock %}
 </head>
 <body data-duty="{{ duty }}">
-  <div class="app-shell">
+  {% set on_experiments = request.endpoint in ('experiments_page', 'experiment_step') %}
+  <div class="app-shell{% if on_experiments %} experiment-shell{% endif %}">
     <header class="topbar">
-      <div class="topbar-brand">
-        <p class="brand-kicker">Soft Lab Roster</p>
-        <a href="{{ url_for('index', duty=duty) }}" class="brand-link">{{ app_title }}</a>
-      </div>
-      <div class="topbar-user">
-        <span class="user-chip">七人共享</span>
-      </div>
+      <a href="{{ url_for('index', duty=duty) }}" class="brand-link">{{ app_title }}</a>
     </header>
 
+    {% if not on_experiments %}
     <div class="duty-switch" role="tablist" aria-label="排班类型"
       data-server-duty="{{ duty }}"
       data-page-mode="{% if request.endpoint in ('index', 'schedule_page', 'history_page') %}panels{% else %}server{% endif %}">
@@ -31,6 +27,7 @@
         role="tab" aria-selected="{{ 'true' if duty == 'magnet' else 'false' }}"
         data-duty="magnet">洗磁子排班</button>
     </div>
+    {% endif %}
 
     {% with messages = get_flashed_messages(with_categories=true) %}
       {% if messages %}
@@ -52,6 +49,7 @@
       <a href="{{ url_for('history_page', duty=duty) }}" class="nav-item {% if request.endpoint == 'history_page' %}active{% endif %}" data-nav="history">历史</a>
       <a href="{{ url_for('swap_page', duty=duty) }}" class="nav-item {% if request.endpoint == 'swap_page' %}active{% endif %}" data-nav="swap">调班</a>
       <a href="{{ url_for('admin_page', duty=duty) }}" class="nav-item {% if request.endpoint == 'admin_page' %}active{% endif %}" data-nav="admin">设置</a>
+      <a href="{{ url_for('experiments_page', duty=duty) }}" class="nav-item{% if on_experiments %} active{% endif %}" aria-label="实验流程"{% if request.endpoint == 'experiments_page' %} aria-current="page"{% endif %}>实验</a>
     </nav>
   </div>
   <script src="{{ url_for('static', filename='js/app.js') }}?v=20261113e"></script>

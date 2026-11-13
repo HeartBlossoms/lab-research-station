@@ -1,13 +1,24 @@
 """实验室洗玻璃轮班 — Flask 应用入口（无需登录）。"""
 from __future__ import annotations
 
-from flask import Flask, flash, jsonify, redirect, render_template, request, url_for
+from flask import Flask, abort, flash, jsonify, redirect, render_template, request, url_for
 
 import config
 import history_log
 import magnet_logic as magnet
 import schedule_logic as logic
 from db import db_session, ensure_db, utc_now
+
+
+EXPERIMENT_STEPS = {
+    "spin-coating": {"title": "旋涂"},
+    "selenization": {"title": "硒化退火"},
+    "cds": {"title": "长硫化镉"},
+    "window-layer": {
+        "title": "长窗口层",
+        "template": "experiments/window_layer.html",
+    },
+}
 
 
 def _check_admin_password(raw: str | None) -> bool:
@@ -136,6 +147,17 @@ def create_app() -> Flask:
             payload = logic.history_payload(conn)
             payload.update(magnet.magnet_history_payload(conn))
         return render_template("history.html", duty=_duty_mode(), **payload)
+
+    @app.get("/experiments")
+    def experiments_page():
+        return render_template("experiments/index.html", steps=EXPERIMENT_STEPS)
+
+    @app.get("/experiments/<step_id>")
+    def experiment_step(step_id: str):
+        step = EXPERIMENT_STEPS.get(step_id)
+        if step is None:
+            abort(404)
+        return render_template("experiments/step.html", step=step)
 
     @app.route("/preferences", methods=["GET", "POST"])
     def preferences_page():
@@ -386,7 +408,7 @@ def create_app() -> Flask:
 
     @app.context_processor
     def inject_globals():
-        return {"app_title": "实验室轮班", "duty": _duty_mode()}
+        return {"app_title": "科研服务站", "duty": _duty_mode()}
 
     return app
 

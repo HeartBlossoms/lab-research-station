@@ -111,17 +111,6 @@ a:hover {
   background: linear-gradient(180deg, rgba(241, 245, 249, 0.95), rgba(241, 245, 249, 0.72) 70%, transparent);
 }
 
-.topbar-brand { display: grid; gap: 4px; }
-
-.brand-kicker {
-  margin: 0;
-  font-size: var(--text-label);
-  font-weight: 500;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  color: var(--color-indigo);
-}
-
 .brand-link {
   font-weight: 700;
   font-size: var(--text-subheading);
@@ -133,26 +122,6 @@ a:hover {
 .brand-link:hover {
   color: var(--color-indigo);
   text-decoration: none;
-}
-
-.topbar-user {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.user-chip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 40px;
-  padding: 0 14px;
-  border-radius: var(--radius-icons);
-  background: rgba(99, 102, 241, 0.10);
-  color: var(--color-indigo);
-  font-size: var(--text-label);
-  font-weight: 600;
-  letter-spacing: 0.02em;
 }
 
 .main { padding-bottom: var(--spacing-16); }
@@ -747,6 +716,75 @@ select:focus {
 .empty {
   color: var(--muted);
   padding: 8px 0;
+}
+
+.experiment-shell { width: min(720px, 100%); }
+
+.experiment-steps {
+  display: grid;
+  gap: 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.experiment-step {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-buttons);
+  background: var(--card);
+  color: var(--text);
+}
+
+.experiment-step:hover {
+  border-color: var(--color-indigo);
+  text-decoration: none;
+}
+
+.experiment-step-number {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #eef2ff;
+  color: var(--color-indigo-ink);
+  font-weight: 700;
+}
+
+.experiment-step-status, .experiment-back {
+  color: var(--muted);
+  font-size: var(--text-body);
+}
+
+.procedure-jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 0;
+}
+
+.procedure-jump a {
+  padding: 6px 12px;
+  border-radius: var(--radius-icons);
+  background: var(--card);
+  color: var(--color-indigo-ink);
+  font-size: var(--text-body);
+}
+
+.procedure-section { scroll-margin-top: 80px; }
+.procedure-section ol { padding-inline-start: 1.5em; }
+.procedure-section li + li { margin-top: 8px; }
+
+.procedure-note {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fffbeb;
+  color: #78350f;
+  font-size: var(--text-body);
 }
 
 .flash-wrap { display: grid; gap: 10px; margin-bottom: 12px; }

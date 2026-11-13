@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}实验流程 · {{ app_title }}{% endblock %}
+{% block content %}
+<section class="page">
+  <h1 class="page-title">CZTSSe 实验流程</h1>
+  <ol class="experiment-steps" aria-label="器件制备顺序">
+    {% for step_id, step in steps.items() %}
+    <li>
+      <a class="experiment-step" href="{{ url_for('experiment_step', step_id=step_id, duty=duty) }}">
+        <span class="experiment-step-number">{{ loop.index }}</span>
+        <strong>{{ step.title }}</strong>
+        <span class="experiment-step-status">{{ '查看步骤' if step.template else '待补充' }}</span>
+      </a>
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+{% endblock %}
