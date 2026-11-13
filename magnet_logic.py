@@ -95,6 +95,29 @@ def ensure_magnet_ready(conn: sqlite3.Connection) -> None:
     seed_magnet_schedule(conn)
 
 
+def reset_magnet_schedule(conn: sqlite3.Connection) -> dict[str, Any]:
+    """按 config.MAGNET_SHIFTS 重建本轮洗磁子班表（清空完成与调班记录）。"""
+    ensure_magnet_tables(conn)
+    conn.execute("DELETE FROM magnet_swap_records")
+    conn.execute("DELETE FROM magnet_shifts")
+    history_log.ensure_history_tables(conn)
+    conn.execute(
+        """
+        UPDATE action_log
+        SET undone = 1
+        WHERE undone = 0 AND action_type LIKE 'magnet_%'
+        """
+    )
+    seed_magnet_schedule(conn)
+    current = get_current_magnet_shift(conn)
+    return {
+        "ok": True,
+        "message": "已重建洗磁子第 1 轮班表",
+        "current": current,
+        "shifts": list_magnet_shifts(conn),
+    }
+
+
 def list_magnet_shifts(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     ensure_magnet_ready(conn)
     rows = conn.execute(
