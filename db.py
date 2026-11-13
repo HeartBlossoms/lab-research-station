@@ -98,6 +98,28 @@ def init_db() -> None:
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS magnet_shifts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                shift_number INTEGER NOT NULL UNIQUE,
+                member1_id INTEGER NOT NULL REFERENCES members(id),
+                member2_id INTEGER NOT NULL REFERENCES members(id),
+                status TEXT NOT NULL DEFAULT 'pending',
+                completed_at TEXT,
+                CHECK(member1_id <> member2_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS magnet_swap_records (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                shift_a_number INTEGER NOT NULL,
+                shift_b_number INTEGER NOT NULL,
+                before_a TEXT NOT NULL,
+                before_b TEXT NOT NULL,
+                after_a TEXT NOT NULL,
+                after_b TEXT NOT NULL,
+                participants TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
             """
         )
 

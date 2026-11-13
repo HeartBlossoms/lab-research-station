@@ -2,106 +2,265 @@
 {% block title %}首页 · {{ app_title }}{% endblock %}
 {% block content %}
 <section class="home">
-  {% if current %}
-  <article class="hero-card" id="current-card">
-    <p class="eyebrow">本次待洗</p>
-    <h1 class="pair-names">{{ current.member1_name }} · {{ current.member2_name }}</h1>
-    <p class="round-meta">第 {{ current.round_number }} / {{ planned_rounds }} 轮 · 第 {{ current.shift_number }} 班 / 共 7 班</p>
-  </article>
-  {% elif waiting_next_round %}
-  <article class="hero-card hero-wait">
-    <p class="eyebrow">当前状态</p>
-    <h1 class="pair-names">14 轮已全部完成</h1>
-    <p class="round-meta">可在「设置」中重置为默认班表</p>
-  </article>
-  {% else %}
-  <article class="hero-card hero-wait">
-    <p class="eyebrow">当前状态</p>
-    <h1 class="pair-names">暂无班表</h1>
-    <p class="round-meta">请到「设置」重置为默认班表</p>
-  </article>
-  {% endif %}
+  {# —— 洗玻璃：完整首页结构 —— #}
+  <section class="duty-panel" data-duty-panel="glass" {% if duty != 'glass' %}hidden{% endif %}>
+    {% if current %}
+    <article class="hero-card" id="current-card">
+      <p class="eyebrow">本次待洗玻璃</p>
+      <h1 class="pair-names">{{ current.member1_name }} · {{ current.member2_name }}</h1>
+      <p class="round-meta">第 {{ current.round_number }} / {{ planned_rounds }} 轮 · 第 {{ current.shift_number }} 班 / 共 7 班</p>
+    </article>
+    {% elif waiting_next_round %}
+    <article class="hero-card hero-wait">
+      <p class="eyebrow">当前状态</p>
+      <h1 class="pair-names">14 轮已全部完成</h1>
+      <p class="round-meta">可在「设置」中重置为默认班表</p>
+    </article>
+    {% else %}
+    <article class="hero-card hero-wait">
+      <p class="eyebrow">当前状态</p>
+      <h1 class="pair-names">暂无班表</h1>
+      <p class="round-meta">请到「设置」重置为默认班表</p>
+    </article>
+    {% endif %}
 
-  <div class="info-rows">
-    <div class="info-row">
-      <span class="label">下次轮到</span>
-      {% if next_shift %}
-      <span class="value">{{ next_shift.member1_name }} · {{ next_shift.member2_name }}
-        <small>第 {{ next_shift.round_number }} 轮 · 第 {{ next_shift.shift_number }} 班</small>
-      </span>
-      {% elif waiting_next_round %}
-      <span class="value">已全部排完</span>
-      {% else %}
-      <span class="value muted">—</span>
-      {% endif %}
+    <div class="info-rows">
+      <div class="info-row">
+        <span class="label">下次轮到</span>
+        {% if next_shift %}
+        <span class="value">{{ next_shift.member1_name }} · {{ next_shift.member2_name }}
+          <small>第 {{ next_shift.round_number }} 轮 · 第 {{ next_shift.shift_number }} 班</small>
+        </span>
+        {% elif waiting_next_round %}
+        <span class="value">已全部排完</span>
+        {% else %}
+        <span class="value muted">—</span>
+        {% endif %}
+      </div>
+      <div class="info-row">
+        <span class="label">上次已洗</span>
+        {% if previous %}
+        <span class="value">{{ previous.member1_name }} · {{ previous.member2_name }}
+          <small>{% if previous.completed_at %}{{ previous.completed_at[:10] }} · {% endif %}第 {{ previous.round_number }} 轮 · 第 {{ previous.shift_number }} 班</small>
+        </span>
+        {% else %}
+        <span class="value muted">尚无记录</span>
+        {% endif %}
+      </div>
     </div>
-    <div class="info-row">
-      <span class="label">上次已洗</span>
-      {% if previous %}
-      <span class="value">{{ previous.member1_name }} · {{ previous.member2_name }}
-        <small>{% if previous.completed_at %}{{ previous.completed_at[:10] }} · {% endif %}第 {{ previous.round_number }} 轮 · 第 {{ previous.shift_number }} 班</small>
-      </span>
-      {% else %}
-      <span class="value muted">尚无记录</span>
-      {% endif %}
+
+    <div class="action-grid">
+      <button type="button" class="btn btn-primary btn-block" id="btn-complete"
+        {% if not current %}disabled{% endif %}
+        data-shift-id="{% if current %}{{ current.id }}{% endif %}"
+        data-can-complete="{% if current %}1{% else %}0{% endif %}">
+        完成本次
+      </button>
+      <button type="button" class="btn btn-ghost btn-block" id="btn-undo"
+        {% if not can_undo %}disabled{% endif %}
+        title="{{ undo_hint }}">
+        撤销上一步
+      </button>
+      <a class="btn btn-secondary btn-block" href="{{ url_for('swap_page', duty='glass') }}">申请调班</a>
+      <a class="btn btn-secondary btn-block" href="{{ url_for('schedule_page', duty='glass') }}">查看完整排班表</a>
+      <a class="btn btn-secondary btn-block" href="{{ url_for('preferences_page', duty='glass') }}">填写搭档偏好</a>
     </div>
-  </div>
 
-  <div class="action-grid">
-    <button type="button" class="btn btn-primary btn-block" id="btn-complete"
-      {% if not current %}disabled{% endif %}
-      data-shift-id="{% if current %}{{ current.id }}{% endif %}"
-      data-can-complete="{% if current %}1{% else %}0{% endif %}">
-      完成本次
-    </button>
-    <button type="button" class="btn btn-ghost btn-block" id="btn-undo"
-      {% if not can_undo %}disabled{% endif %}
-      title="{{ undo_hint }}">
-      撤销上一步
-    </button>
-    <a class="btn btn-secondary btn-block" href="{{ url_for('swap_page') }}">申请调班</a>
-    <a class="btn btn-secondary btn-block" href="{{ url_for('preferences_page') }}">填写搭档偏好</a>
-  </div>
+    <div class="quick-links">
+      <a href="{{ url_for('schedule_page', duty='glass') }}">查看完整排班表（{{ total_rounds }} 轮）</a>
+      <a href="{{ url_for('history_page', duty='glass') }}">历史记录</a>
+    </div>
 
-  <div class="quick-links">
-    <a href="{{ url_for('schedule_page') }}">查看完整班表（{{ total_rounds }} 轮）</a>
-    <a href="{{ url_for('history_page') }}">历史记录</a>
-  </div>
+    <section class="panel wash-steps">
+      <h2 class="panel-title">
+        <span>洗玻璃步骤</span>
+        <span class="protocol-tag">Protocol</span>
+      </h2>
+      <ol class="step-list">
+        <li>
+          <strong>手洗（碱液）</strong>
+          <span class="step-note">用<span class="step-em">碱液</span>手工清洗，冲净后再进入超声</span>
+        </li>
+        <li>
+          <strong>超声波清洗</strong>
+          <p class="step-callout">记得预热超声波设备</p>
+          <span class="step-note">预热后按下列顺序各超声 <em>30 分钟以上</em></span>
+          <ol class="step-sublist">
+            <li><span class="solute-idx">01</span><span class="solute-name">碱液</span><span class="solute-time">≥ 30 min</span></li>
+            <li><span class="solute-idx">02</span><span class="solute-name">去离子水</span><span class="solute-time">≥ 30 min</span></li>
+            <li><span class="solute-idx">03</span><span class="solute-name">酒精</span><span class="solute-time">≥ 30 min</span></li>
+            <li><span class="solute-idx">04</span><span class="solute-name">去离子水（第 1 遍）</span><span class="solute-time">≥ 30 min</span></li>
+            <li><span class="solute-idx">05</span><span class="solute-name">去离子水（第 2 遍）</span><span class="solute-time">≥ 30 min</span></li>
+          </ol>
+        </li>
+      </ol>
+    </section>
 
-  {% if board %}
-  <section class="panel">
-    <h2 class="panel-title">本轮进度（每人 2 次）</h2>
-    <ul class="stat-list">
-      {% for s in board %}
-      <li>
-        <span>{{ s.name }}</span>
-        <strong>{{ s.done }} / {{ s.total }}</strong>
-      </li>
-      {% endfor %}
-    </ul>
+    {% if board %}
+    <section class="panel">
+      <h2 class="panel-title">本轮进度（每人 2 次）</h2>
+      <ul class="stat-list">
+        {% for s in board %}
+        <li>
+          <span>{{ s.name }}</span>
+          <strong>{{ s.done }} / {{ s.total }}</strong>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+
+    <section class="panel">
+      <h2 class="panel-title">累计实际完成次数</h2>
+      <ul class="stat-list">
+        {% for s in stats %}
+        <li>
+          <span>{{ s.name }}</span>
+          <strong>{{ s.completed_count }} 次</strong>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
   </section>
-  {% endif %}
 
-  <section class="panel">
-    <h2 class="panel-title">累计实际完成次数</h2>
-    <ul class="stat-list">
-      {% for s in stats %}
-      <li>
-        <span>{{ s.name }}</span>
-        <strong>{{ s.completed_count }} 次</strong>
-      </li>
-      {% endfor %}
-    </ul>
+  {# —— 洗磁子：同一套首页结构 —— #}
+  <section class="duty-panel" data-duty-panel="magnet" {% if duty != 'magnet' %}hidden{% endif %}>
+    {% if magnet_current %}
+    <article class="hero-card hero-magnet" id="magnet-card">
+      <p class="eyebrow">本次待洗磁子</p>
+      <h1 class="pair-names">{{ magnet_current.member1_name }} · {{ magnet_current.member2_name }}</h1>
+      <p class="round-meta">第 {{ magnet_current.shift_number }} / 7 班</p>
+    </article>
+    {% elif magnet_waiting_all_done %}
+    <article class="hero-card hero-wait">
+      <p class="eyebrow">当前状态</p>
+      <h1 class="pair-names">本轮洗磁子已全部完成</h1>
+      <p class="round-meta">七人一轮 7 班均已完成</p>
+    </article>
+    {% else %}
+    <article class="hero-card hero-wait">
+      <p class="eyebrow">当前状态</p>
+      <h1 class="pair-names">暂无洗磁子班表</h1>
+    </article>
+    {% endif %}
+
+    <div class="info-rows">
+      <div class="info-row">
+        <span class="label">下次轮到</span>
+        {% if magnet_next %}
+        <span class="value">{{ magnet_next.member1_name }} · {{ magnet_next.member2_name }}
+          <small>第 {{ magnet_next.shift_number }} 班</small>
+        </span>
+        {% elif magnet_waiting_all_done %}
+        <span class="value">本轮已排完</span>
+        {% else %}
+        <span class="value muted">—</span>
+        {% endif %}
+      </div>
+      <div class="info-row">
+        <span class="label">上次已洗</span>
+        {% if magnet_previous %}
+        <span class="value">{{ magnet_previous.member1_name }} · {{ magnet_previous.member2_name }}
+          <small>{% if magnet_previous.completed_at %}{{ magnet_previous.completed_at[:10] }} · {% endif %}第 {{ magnet_previous.shift_number }} 班</small>
+        </span>
+        {% else %}
+        <span class="value muted">尚无记录</span>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="action-grid">
+      <button type="button" class="btn btn-primary btn-block btn-magnet" id="btn-magnet-complete"
+        {% if not magnet_current %}disabled{% endif %}
+        data-shift-id="{% if magnet_current %}{{ magnet_current.id }}{% endif %}">
+        完成本次
+      </button>
+      <button type="button" class="btn btn-ghost btn-block" id="btn-magnet-undo"
+        {% if not magnet_can_undo %}disabled{% endif %}
+        title="{{ magnet_undo_hint }}">
+        撤销上一步
+      </button>
+      <a class="btn btn-secondary btn-block" href="{{ url_for('swap_page', duty='magnet') }}">申请调班</a>
+      <a class="btn btn-secondary btn-block" href="{{ url_for('schedule_page', duty='magnet') }}">查看完整排班表</a>
+      <a class="btn btn-secondary btn-block" href="{{ url_for('preferences_page', duty='magnet') }}">填写搭档偏好</a>
+    </div>
+
+    <div class="quick-links">
+      <a href="{{ url_for('schedule_page', duty='magnet') }}">查看完整排班表（本轮 7 班）</a>
+      <a href="{{ url_for('history_page', duty='magnet') }}">历史记录</a>
+    </div>
+
+    <section class="panel wash-steps">
+      <h2 class="panel-title">
+        <span>洗磁子步骤</span>
+        <span class="protocol-tag">Protocol</span>
+      </h2>
+      <ol class="step-list">
+        <li>
+          <strong>手洗（碱液）</strong>
+          <span class="step-note">用<span class="step-em">碱液</span>手工清洗，冲净后再进入超声</span>
+        </li>
+        <li>
+          <strong>超声波清洗</strong>
+          <p class="step-callout">记得预热超声波设备</p>
+          <span class="step-note">预热后按下列顺序各超声 <em>30 分钟以上</em></span>
+          <ol class="step-sublist">
+            <li><span class="solute-idx">01</span><span class="solute-name">碱液</span><span class="solute-time">≥ 30 min</span></li>
+            <li><span class="solute-idx">02</span><span class="solute-name">去离子水</span><span class="solute-time">≥ 30 min</span></li>
+            <li><span class="solute-idx">03</span><span class="solute-name">酒精</span><span class="solute-time">≥ 30 min</span></li>
+            <li><span class="solute-idx">04</span><span class="solute-name">去离子水（第 1 遍）</span><span class="solute-time">≥ 30 min</span></li>
+            <li><span class="solute-idx">05</span><span class="solute-name">去离子水（第 2 遍）</span><span class="solute-time">≥ 30 min</span></li>
+          </ol>
+        </li>
+      </ol>
+    </section>
+
+    {% if magnet_board %}
+    <section class="panel">
+      <h2 class="panel-title">本轮进度（每人 2 次）</h2>
+      <ul class="stat-list">
+        {% for s in magnet_board %}
+        <li>
+          <span>{{ s.name }}</span>
+          <strong>{{ s.done }} / {{ s.total }}</strong>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+
+    <section class="panel">
+      <h2 class="panel-title">累计实际完成次数</h2>
+      <ul class="stat-list">
+        {% for s in magnet_stats %}
+        <li>
+          <span>{{ s.name }}</span>
+          <strong>{{ s.completed_count }} 次</strong>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
   </section>
 </section>
 
 <dialog id="confirm-dialog" class="dialog">
   <form method="dialog" class="dialog-body">
-    <h3>确认完成本次？</h3>
+    <h3>确认完成本次洗玻璃？</h3>
     <p class="muted">将为当班两人各记 1 次，并自动切到下一班。误触可用「撤销上一步」回退。</p>
     <div class="dialog-actions">
       <button value="cancel" class="btn btn-ghost">取消</button>
       <button value="confirm" class="btn btn-primary">确认完成</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="magnet-confirm-dialog" class="dialog">
+  <form method="dialog" class="dialog-body">
+    <h3>确认完成本次洗磁子？</h3>
+    <p class="muted">将标记当前洗磁子班次为已完成，并切到下一班。</p>
+    <div class="dialog-actions">
+      <button value="cancel" class="btn btn-ghost">取消</button>
+      <button value="confirm" class="btn btn-primary btn-magnet">确认完成</button>
     </div>
   </form>
 </dialog>

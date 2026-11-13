@@ -2,101 +2,154 @@
 {% block title %}历史记录 · {{ app_title }}{% endblock %}
 {% block content %}
 <section class="page">
-  <h1 class="page-title">历史记录</h1>
-  <p class="muted">全员可见，类似提交记录：完成、调班、撤销、重置都会留下痕迹。</p>
+  <section class="duty-panel" data-duty-panel="glass" {% if duty != 'glass' %}hidden{% endif %}>
+    <h1 class="page-title">洗玻璃历史</h1>
+    <p class="muted">全员可见：完成、调班、撤销、重置都会留下痕迹。</p>
 
-  <section class="panel">
-    <div class="panel-head">
-      <h2 class="panel-title">操作时间线</h2>
-      {% if can_undo %}
-      <form method="post" action="{{ url_for('api_undo') }}" id="undo-form-history">
+    <section class="panel">
+      <div class="panel-head">
+        <h2 class="panel-title">操作时间线</h2>
+        {% if can_undo %}
         <button type="button" class="btn btn-ghost" id="btn-undo-history">撤销上一步</button>
-      </form>
+        {% endif %}
+      </div>
+      {% if not actions %}
+      <p class="empty">暂无操作记录</p>
+      {% else %}
+      <ul class="history-list">
+        {% for a in actions %}
+        <li>
+          <div class="history-main">
+            {% if a.undone %}<span class="badge">已撤销</span> {% endif %}
+            {{ a.summary }}
+          </div>
+          <div class="muted">{{ a.created_at }} · {{ a.action_type }}</div>
+        </li>
+        {% endfor %}
+      </ul>
       {% endif %}
-    </div>
-    {% if not actions %}
-    <p class="empty">暂无操作记录</p>
-    {% else %}
-    <ul class="history-list">
-      {% for a in actions %}
-      <li>
-        <div class="history-main">
-          {% if a.undone %}<span class="badge">已撤销</span> {% endif %}
-          {{ a.summary }}
-        </div>
-        <div class="muted">{{ a.created_at }} · {{ a.action_type }}</div>
-      </li>
-      {% endfor %}
-    </ul>
-    {% endif %}
+    </section>
+
+    <section class="panel">
+      <h2 class="panel-title">全员实际完成次数</h2>
+      <ul class="stat-list">
+        {% for s in stats %}
+        <li><span>{{ s.name }}</span><strong>{{ s.completed_count }} 次</strong></li>
+        {% endfor %}
+      </ul>
+    </section>
+
+    <section class="panel">
+      <h2 class="panel-title">已生效调班</h2>
+      {% if not swaps %}
+      <p class="empty">暂无调班记录</p>
+      {% else %}
+      <ul class="history-list">
+        {% for sw in swaps %}
+        <li>
+          <div class="history-main">{{ sw.participants }}</div>
+          <div class="muted">对调前：{{ sw.before_a }} ／ {{ sw.before_b }}</div>
+          <div class="muted">对调后：{{ sw.after_a }} ／ {{ sw.after_b }}</div>
+          <div class="muted">{{ sw.created_at }}</div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </section>
+
+    <section class="panel">
+      <h2 class="panel-title">每班完成时间</h2>
+      {% if not completions %}
+      <p class="empty">暂无完成记录</p>
+      {% else %}
+      <ul class="history-list">
+        {% for c in completions %}
+        <li>
+          <div class="history-main">第 {{ c.round_number }} 轮 · 第 {{ c.shift_number }} 班 · {{ c.member1_name }} · {{ c.member2_name }}</div>
+          <div class="muted">完成于 {{ c.completed_at }}{% if c.completed_by_name %} · 由 {{ c.completed_by_name }} 确认{% endif %}</div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </section>
   </section>
 
-  <section class="panel">
-    <h2 class="panel-title">全员实际完成次数</h2>
-    <ul class="stat-list">
-      {% for s in stats %}
-      <li><span>{{ s.name }}</span><strong>{{ s.completed_count }} 次</strong></li>
-      {% endfor %}
-    </ul>
-  </section>
+  <section class="duty-panel" data-duty-panel="magnet" {% if duty != 'magnet' %}hidden{% endif %}>
+    <h1 class="page-title">洗磁子历史</h1>
+    <p class="muted">全员可见：洗磁子完成、调班、撤销都会留下痕迹。</p>
 
-  <section class="panel">
-    <h2 class="panel-title">已生效调班</h2>
-    {% if not swaps %}
-    <p class="empty">暂无调班记录</p>
-    {% else %}
-    <ul class="history-list">
-      {% for sw in swaps %}
-      <li>
-        <div class="history-main">{{ sw.participants }}</div>
-        <div class="muted">对调前：{{ sw.before_a }} ／ {{ sw.before_b }}</div>
-        <div class="muted">对调后：{{ sw.after_a }} ／ {{ sw.after_b }}</div>
-        <div class="muted">{{ sw.created_at }}</div>
-      </li>
-      {% endfor %}
-    </ul>
-    {% endif %}
-  </section>
+    <section class="panel">
+      <div class="panel-head">
+        <h2 class="panel-title">操作时间线</h2>
+        {% if magnet_can_undo %}
+        <button type="button" class="btn btn-ghost" id="btn-magnet-undo-history">撤销上一步</button>
+        {% endif %}
+      </div>
+      {% if not magnet_actions %}
+      <p class="empty">暂无操作记录</p>
+      {% else %}
+      <ul class="history-list">
+        {% for a in magnet_actions %}
+        <li>
+          <div class="history-main">
+            {% if a.undone %}<span class="badge">已撤销</span> {% endif %}
+            {{ a.summary }}
+          </div>
+          <div class="muted">{{ a.created_at }} · {{ a.action_type }}</div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </section>
 
-  <section class="panel">
-    <h2 class="panel-title">每班完成时间</h2>
-    {% if not completions %}
-    <p class="empty">暂无完成记录</p>
-    {% else %}
-    <ul class="history-list">
-      {% for c in completions %}
-      <li>
-        <div class="history-main">第 {{ c.round_number }} 轮 · 第 {{ c.shift_number }} 班 · {{ c.member1_name }} · {{ c.member2_name }}</div>
-        <div class="muted">完成于 {{ c.completed_at }}{% if c.completed_by_name %} · 由 {{ c.completed_by_name }} 确认{% endif %}</div>
-      </li>
-      {% endfor %}
-    </ul>
-    {% endif %}
+    <section class="panel">
+      <h2 class="panel-title">全员实际完成次数</h2>
+      <ul class="stat-list">
+        {% for s in magnet_stats %}
+        <li><span>{{ s.name }}</span><strong>{{ s.completed_count }} 次</strong></li>
+        {% endfor %}
+      </ul>
+    </section>
+
+    <section class="panel">
+      <h2 class="panel-title">已生效调班</h2>
+      {% if not magnet_swaps %}
+      <p class="empty">暂无调班记录</p>
+      {% else %}
+      <ul class="history-list">
+        {% for sw in magnet_swaps %}
+        <li>
+          <div class="history-main">{{ sw.participants }}</div>
+          <div class="muted">对调前：{{ sw.before_a }} ／ {{ sw.before_b }}</div>
+          <div class="muted">对调后：{{ sw.after_a }} ／ {{ sw.after_b }}</div>
+          <div class="muted">{{ sw.created_at }}</div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </section>
+
+    <section class="panel">
+      <h2 class="panel-title">每班完成时间</h2>
+      {% if not magnet_completions %}
+      <p class="empty">暂无完成记录</p>
+      {% else %}
+      <ul class="history-list">
+        {% for c in magnet_completions %}
+        <li>
+          <div class="history-main">第 {{ c.shift_number }} 班 · {{ c.member1_name }} · {{ c.member2_name }}</div>
+          <div class="muted">完成于 {{ c.completed_at }}</div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </section>
   </section>
 </section>
 {% endblock %}
 
 {% block scripts %}
 <script>
-  (function () {
-    const btn = document.getElementById('btn-undo-history');
-    if (!btn) return;
-    btn.addEventListener('click', async function () {
-      const password = prompt('请输入管理员密码以撤销：');
-      if (password === null) return;
-      if (!confirm('确认撤销上一步操作？')) return;
-      const res = await fetch('/api/undo', {
-        method: 'POST',
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ admin_password: password }),
-      });
-      const data = await res.json();
-      if (!data.ok) {
-        alert(data.error || '撤销失败');
-        return;
-      }
-      location.reload();
-    });
-  })();
+  window.LabHistoryPage = true;
 </script>
 {% endblock %}

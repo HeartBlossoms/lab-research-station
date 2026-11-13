@@ -5,6 +5,7 @@ from flask import Flask, flash, jsonify, redirect, render_template, request, url
 
 import config
 import history_log
+import magnet_logic as magnet
 import schedule_logic as logic
 from db import db_session, ensure_db, utc_now
 
@@ -13,10 +14,18 @@ def _check_admin_password(raw: str | None) -> bool:
     return (raw or "") == config.ADMIN_PASSWORD
 
 
+def _duty_mode() -> str:
+    raw = (request.args.get("duty") or "").strip().lower()
+    if raw in ("glass", "magnet"):
+        return raw
+    return "glass"
+
+
 def create_app() -> Flask:
     ensure_db()
     with db_session(immediate=True) as conn:
         logic.ensure_schedule_ready(conn)
+        magnet.ensure_magnet_ready(conn)
 
     app = Flask(__name__)
     app.secret_key = config.SECRET_KEY
@@ -49,6 +58,12 @@ def create_app() -> Flask:
             stats = logic.completion_stats(conn)
             total_rounds = conn.execute("SELECT COUNT(*) AS c FROM rounds").fetchone()["c"]
             undoable = history_log.latest_undoable(conn)
+            magnet_current = magnet.get_current_magnet_shift(conn)
+            magnet_adj = magnet.get_adjacent_magnet(conn, magnet_current)
+            magnet_shifts = magnet.list_magnet_shifts(conn)
+            magnet_board = magnet.magnet_progress_board(conn)
+            magnet_stats = magnet.magnet_completion_stats(conn)
+            magnet_undoable = magnet.latest_magnet_undoable(conn)
         return render_template(
             "index.html",
             current=current,
@@ -61,6 +76,16 @@ def create_app() -> Flask:
             planned_rounds=config.TOTAL_ROUNDS,
             can_undo=undoable is not None,
             undo_hint=undoable["summary"] if undoable else "",
+            magnet_current=magnet_current,
+            magnet_previous=magnet_adj.get("previous"),
+            magnet_next=magnet_adj.get("next"),
+            magnet_waiting_all_done=magnet_adj.get("waiting_all_done"),
+            magnet_shifts=magnet_shifts,
+            magnet_board=magnet_board,
+            magnet_stats=magnet_stats,
+            magnet_can_undo=magnet_undoable is not None,
+            magnet_undo_hint=magnet_undoable["summary"] if magnet_undoable else "",
+            duty=_duty_mode(),
         )
 
     @app.route("/schedule")
@@ -75,18 +100,26 @@ def create_app() -> Flask:
                 rounds_data.append({"round": dict(r), "shifts": [dict(s) for s in shifts]})
             stats = logic.completion_stats(conn)
             current = logic.get_current_pending_shift(conn)
+            magnet_shifts = magnet.list_magnet_shifts(conn)
+            magnet_current = magnet.get_current_magnet_shift(conn)
+            magnet_board = magnet.magnet_progress_board(conn)
         return render_template(
             "schedule.html",
             rounds_data=rounds_data,
             stats=stats,
             current=current,
+            magnet_shifts=magnet_shifts,
+            magnet_current=magnet_current,
+            magnet_board=magnet_board,
+            duty=_duty_mode(),
         )
 
     @app.route("/history")
     def history_page():
         with db_session() as conn:
             payload = logic.history_payload(conn)
-        return render_template("history.html", **payload)
+            payload.update(magnet.magnet_history_payload(conn))
+        return render_template("history.html", duty=_duty_mode(), **payload)
 
     @app.route("/preferences", methods=["GET", "POST"])
     def preferences_page():
@@ -107,7 +140,13 @@ def create_app() -> Flask:
                     ids = [x for x in [partner1_id, partner2_id] if x]
                     if not ids:
                         flash("请选择 1–2 名希望合作的搭档，或勾选「都可以」", "error")
-                        return redirect(url_for("preferences_page", member_id=selected_id_int))
+                        return redirect(
+                            url_for(
+                                "preferences_page",
+                                member_id=selected_id_int,
+                                duty=_duty_mode(),
+                            )
+                        )
                     if partner1_id == partner2_id:
                         partner2_id = None
                 conn.execute(
@@ -130,7 +169,13 @@ def create_app() -> Flask:
                     ),
                 )
                 flash("搭档偏好已保存（后续重新排班时优先考虑）", "ok")
-                return redirect(url_for("preferences_page", member_id=selected_id_int))
+                return redirect(
+                    url_for(
+                        "preferences_page",
+                        member_id=selected_id_int,
+                        duty=_duty_mode(),
+                    )
+                )
 
             pref = None
             others = members
@@ -146,39 +191,63 @@ def create_app() -> Flask:
             others=others,
             selected_id=selected_id_int,
             pref=dict(pref) if pref else None,
+            duty=_duty_mode(),
         )
 
     @app.route("/swap", methods=["GET", "POST"])
     def swap_page():
         error = None
+        duty = _duty_mode()
+        if request.method == "POST":
+            posted = (request.form.get("duty") or "").strip().lower()
+            if posted in ("glass", "magnet"):
+                duty = posted
         with db_session(immediate=True) as conn:
-            form_opts = logic.swap_form_options(conn)
-            current = form_opts["current"]
-            recent = [
-                dict(x)
-                for x in conn.execute(
-                    """
-                    SELECT sr.*, r.round_number
-                    FROM swap_records sr
-                    JOIN rounds r ON r.id = sr.round_id
-                    ORDER BY sr.id DESC
-                    LIMIT 10
-                    """
-                ).fetchall()
-            ]
-            if request.method == "POST" and current:
-                try:
-                    leave_id = int(request.form.get("leave_member_id") or 0)
-                    enter_id = int(request.form.get("enter_member_id") or 0)
-                except ValueError:
-                    error = "请选择有效的人员"
-                else:
-                    result = logic.apply_person_swap(conn, leave_id, enter_id)
-                    if result.get("ok"):
-                        flash(result["message"], "ok")
-                        return redirect(url_for("swap_page"))
-                    error = result.get("error") or "调班失败"
-            round_number = current["round_number"] if current else None
+            if duty == "magnet":
+                form_opts = magnet.magnet_swap_form_options(conn)
+                current = form_opts["current"]
+                recent = magnet.recent_magnet_swaps(conn, limit=10)
+                if request.method == "POST" and current:
+                    try:
+                        leave_id = int(request.form.get("leave_member_id") or 0)
+                        enter_id = int(request.form.get("enter_member_id") or 0)
+                    except ValueError:
+                        error = "请选择有效的人员"
+                    else:
+                        result = magnet.apply_magnet_person_swap(conn, leave_id, enter_id)
+                        if result.get("ok"):
+                            flash(result["message"], "ok")
+                            return redirect(url_for("swap_page", duty="magnet"))
+                        error = result.get("error") or "调班失败"
+                round_number = None
+            else:
+                form_opts = logic.swap_form_options(conn)
+                current = form_opts["current"]
+                recent = [
+                    dict(x)
+                    for x in conn.execute(
+                        """
+                        SELECT sr.*, r.round_number
+                        FROM swap_records sr
+                        JOIN rounds r ON r.id = sr.round_id
+                        ORDER BY sr.id DESC
+                        LIMIT 10
+                        """
+                    ).fetchall()
+                ]
+                if request.method == "POST" and current:
+                    try:
+                        leave_id = int(request.form.get("leave_member_id") or 0)
+                        enter_id = int(request.form.get("enter_member_id") or 0)
+                    except ValueError:
+                        error = "请选择有效的人员"
+                    else:
+                        result = logic.apply_person_swap(conn, leave_id, enter_id)
+                        if result.get("ok"):
+                            flash(result["message"], "ok")
+                            return redirect(url_for("swap_page", duty="glass"))
+                        error = result.get("error") or "调班失败"
+                round_number = current["round_number"] if current else None
         return render_template(
             "swap.html",
             current=current,
@@ -187,6 +256,7 @@ def create_app() -> Flask:
             recent=recent,
             error=error,
             round_number=round_number,
+            duty=duty,
         )
 
     @app.route("/admin", methods=["GET", "POST"])
@@ -202,29 +272,30 @@ def create_app() -> Flask:
                         name = (request.form.get(f"name_{mid}") or "").strip()
                         if not name:
                             flash("姓名不能为空", "error")
-                            return redirect(url_for("admin_page"))
+                            return redirect(url_for("admin_page", duty=_duty_mode()))
                         conn.execute(
                             "UPDATE members SET name = ? WHERE id = ?",
                             (name, mid),
                         )
                     flash("姓名已更新", "ok")
-                    return redirect(url_for("admin_page"))
+                    return redirect(url_for("admin_page", duty=_duty_mode()))
                 if action == "reset_schedule":
                     if not _check_admin_password(request.form.get("admin_password")):
                         flash("管理员密码错误", "error")
-                        return redirect(url_for("admin_page"))
+                        return redirect(url_for("admin_page", duty=_duty_mode()))
                     result = history_log.reset_to_default(conn)
                     if result.get("ok"):
                         flash(result.get("message") or "已恢复默认排班表（已洗记录保留）", "ok")
                     else:
                         flash(result.get("error") or "恢复失败", "error")
-                    return redirect(url_for("admin_page"))
+                    return redirect(url_for("admin_page", duty=_duty_mode()))
 
         return render_template(
             "admin.html",
             members=members,
             round_count=round_count,
             planned_rounds=config.TOTAL_ROUNDS,
+            duty=_duty_mode(),
         )
 
     @app.post("/api/complete")
@@ -242,6 +313,30 @@ def create_app() -> Flask:
             actor_id_int = None
         with db_session(immediate=True) as conn:
             result = logic.complete_current_shift(conn, actor_id_int, shift_id_int)
+        status = 200 if result.get("ok") else 400
+        return jsonify(result), status
+
+    @app.post("/api/magnet/complete")
+    def api_magnet_complete():
+        payload = request.get_json(silent=True) or {}
+        shift_id = payload.get("shift_id") or request.form.get("shift_id")
+        try:
+            shift_id_int = int(shift_id) if shift_id not in (None, "") else None
+        except (TypeError, ValueError):
+            return jsonify({"ok": False, "error": "班次无效"}), 400
+        with db_session(immediate=True) as conn:
+            result = magnet.complete_magnet_shift(conn, shift_id_int)
+        status = 200 if result.get("ok") else 400
+        return jsonify(result), status
+
+    @app.post("/api/magnet/undo")
+    def api_magnet_undo():
+        payload = request.get_json(silent=True) or {}
+        password = payload.get("admin_password") or request.form.get("admin_password")
+        if not _check_admin_password(password):
+            return jsonify({"ok": False, "error": "管理员密码错误"}), 403
+        with db_session(immediate=True) as conn:
+            result = magnet.undo_magnet_last(conn)
         status = 200 if result.get("ok") else 400
         return jsonify(result), status
 
@@ -275,7 +370,7 @@ def create_app() -> Flask:
 
     @app.context_processor
     def inject_globals():
-        return {"app_title": "实验室洗玻璃轮班"}
+        return {"app_title": "实验室轮班", "duty": _duty_mode()}
 
     return app
 
@@ -284,6 +379,6 @@ app = create_app()
 
 
 if __name__ == "__main__":
-    print(f"实验室洗玻璃轮班 启动于 http://{config.HOST}:{config.PORT}")
-    print("无需登录，打开网页即可使用")
+    print(f"实验室轮班 启动于 http://{config.HOST}:{config.PORT}")
+    print("洗玻璃 / 洗磁子 · 无需登录")
     app.run(host=config.HOST, port=config.PORT, debug=False, threaded=True)
