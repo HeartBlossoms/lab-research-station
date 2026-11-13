@@ -15,7 +15,7 @@ def _check_admin_password(raw: str | None) -> bool:
 
 
 def _duty_mode() -> str:
-    raw = (request.args.get("duty") or "").strip().lower()
+    raw = (request.args.get("duty") or request.form.get("duty") or "").strip().lower()
     if raw in ("glass", "magnet"):
         return raw
     return "glass"

@@ -96,7 +96,14 @@
 
   function navigateToDuty(duty) {
     persistDuty(duty);
-    window.location.assign(withDuty(window.location.pathname + window.location.hash, duty));
+    // 保留 member_id 等现有查询参数，只改 duty，避免搭档偏好页选人后闪退清空
+    try {
+      var next = new URL(window.location.href);
+      next.searchParams.set("duty", duty);
+      window.location.assign(next.pathname + next.search + next.hash);
+    } catch (err) {
+      window.location.assign(withDuty(window.location.pathname + window.location.hash, duty));
+    }
   }
 
   function applyDuty(duty, options) {

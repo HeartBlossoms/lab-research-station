@@ -5,7 +5,8 @@
   <h1 class="page-title">填写搭档偏好</h1>
   <p class="muted">先选择你的名字。可从名单选 1–2 名希望合作的搭档，或选「都可以」。重新排班时会优先考虑。</p>
 
-  <form method="get" class="stack-form panel">
+  <form method="get" class="stack-form panel" action="{{ url_for('preferences_page') }}">
+    <input type="hidden" name="duty" value="{{ duty }}">
     <label>
       <span>我是</span>
       <select name="member_id" onchange="this.form.submit()">
@@ -18,7 +19,8 @@
   </form>
 
   {% if selected_id %}
-  <form method="post" class="stack-form panel" id="pref-form">
+  <form method="post" class="stack-form panel" id="pref-form" action="{{ url_for('preferences_page', duty=duty) }}">
+    <input type="hidden" name="duty" value="{{ duty }}">
     <input type="hidden" name="member_id" value="{{ selected_id }}">
     <label class="check-row">
       <input type="checkbox" name="prefer_any" value="1" id="prefer-any"
