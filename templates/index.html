@@ -8,31 +8,23 @@
     <article class="hero-card" id="current-card">
       <p class="eyebrow">本次待洗玻璃</p>
       <h1 class="pair-names">{{ current.member1_name }} · {{ current.member2_name }}</h1>
-      <p class="round-meta">第 {{ current.round_number }} / {{ planned_rounds }} 轮 · 第 {{ current.shift_number }} 班 / 共 7 班</p>
-    </article>
-    {% elif waiting_next_round %}
-    <article class="hero-card hero-wait">
-      <p class="eyebrow">当前状态</p>
-      <h1 class="pair-names">14 轮已全部完成</h1>
-      <p class="round-meta">可在「设置」中重置为默认班表</p>
+      <p class="round-meta">当前一班 · 第 {{ current.shift_number }} 班 · 完成后即时更新</p>
     </article>
     {% else %}
     <article class="hero-card hero-wait">
       <p class="eyebrow">当前状态</p>
-      <h1 class="pair-names">暂无班表</h1>
-      <p class="round-meta">请到「设置」重置为默认班表</p>
+      <h1 class="pair-names">暂无待洗班次</h1>
+      <p class="round-meta">请到「设置」重置班表</p>
     </article>
     {% endif %}
 
     <div class="info-rows">
       <div class="info-row">
-        <span class="label">下次轮到</span>
+        <span class="label">下次预览</span>
         {% if next_shift %}
         <span class="value">{{ next_shift.member1_name }} · {{ next_shift.member2_name }}
-          <small>第 {{ next_shift.round_number }} 轮 · 第 {{ next_shift.shift_number }} 班</small>
+          <small>完成当前班后写入</small>
         </span>
-        {% elif waiting_next_round %}
-        <span class="value">已全部排完</span>
         {% else %}
         <span class="value muted">—</span>
         {% endif %}
@@ -41,7 +33,7 @@
         <span class="label">上次已洗</span>
         {% if previous %}
         <span class="value">{{ previous.member1_name }} · {{ previous.member2_name }}
-          <small>{% if previous.completed_at %}{{ previous.completed_at[:10] }} · {% endif %}第 {{ previous.round_number }} 轮 · 第 {{ previous.shift_number }} 班</small>
+          <small>{% if previous.completed_at %}{{ previous.completed_at[:10] }} · {% endif %}第 {{ previous.shift_number }} 班</small>
         </span>
         {% else %}
         <span class="value muted">尚无记录</span>
@@ -62,12 +54,12 @@
         撤销上一步
       </button>
       <a class="btn btn-secondary btn-block" href="{{ url_for('swap_page', duty='glass') }}">申请调班</a>
-      <a class="btn btn-secondary btn-block" href="{{ url_for('schedule_page', duty='glass') }}">查看完整排班表</a>
+      <a class="btn btn-secondary btn-block" href="{{ url_for('schedule_page', duty='glass') }}">查看班表记录</a>
       <a class="btn btn-secondary btn-block" href="{{ url_for('preferences_page', duty='glass') }}">填写搭档偏好</a>
     </div>
 
     <div class="quick-links">
-      <a href="{{ url_for('schedule_page', duty='glass') }}">查看完整排班表（{{ total_rounds }} 轮）</a>
+      <a href="{{ url_for('schedule_page', duty='glass') }}">班表与近期记录</a>
       <a href="{{ url_for('history_page', duty='glass') }}">历史记录</a>
     </div>
 
@@ -95,20 +87,6 @@
         </li>
       </ol>
     </section>
-
-    {% if board %}
-    <section class="panel">
-      <h2 class="panel-title">本轮进度（每人 2 次）</h2>
-      <ul class="stat-list">
-        {% for s in board %}
-        <li>
-          <span>{{ s.name }}</span>
-          <strong>{{ s.done }} / {{ s.total }}</strong>
-        </li>
-        {% endfor %}
-      </ul>
-    </section>
-    {% endif %}
 
     <section class="panel">
       <h2 class="panel-title">累计实际完成次数</h2>

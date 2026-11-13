@@ -509,7 +509,21 @@ body[data-duty="magnet"] .duty-switch-btn.active {
   border-bottom: 1px solid rgba(148, 163, 184, 0.16);
 }
 .shift-item:last-child { border-bottom: 0; }
-.shift-item.done { opacity: 0.62; }
+.shift-item.done {
+  background: rgba(16, 185, 129, 0.10);
+  border-radius: var(--radius-buttons);
+  padding: 12px 12px;
+  margin: 4px -8px;
+  box-shadow: inset 4px 0 0 #10b981;
+}
+.shift-item.done .shift-pair,
+.shift-item.done .shift-num {
+  color: #047857;
+}
+.shift-item.done .shift-status {
+  color: #059669;
+  font-weight: 600;
+}
 .shift-item.current-shift {
   background: rgba(99, 102, 241, 0.08);
   border-radius: var(--radius-buttons);
@@ -518,6 +532,15 @@ body[data-duty="magnet"] .duty-switch-btn.active {
   box-shadow: inset 4px 0 0 var(--color-indigo);
 }
 body[data-duty="magnet"] .shift-item.current-shift {
+  background: rgba(236, 72, 153, 0.08);
+  box-shadow: inset 4px 0 0 var(--color-blossom);
+}
+.shift-item.done.current-shift {
+  /* 当前班优先高亮，不当成已完成色 */
+  background: rgba(99, 102, 241, 0.08);
+  box-shadow: inset 4px 0 0 var(--color-indigo);
+}
+body[data-duty="magnet"] .shift-item.done.current-shift {
   background: rgba(236, 72, 153, 0.08);
   box-shadow: inset 4px 0 0 var(--color-blossom);
 }

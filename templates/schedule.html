@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% block title %}完整班表 · {{ app_title }}{% endblock %}
+{% block title %}本轮班表 · {{ app_title }}{% endblock %}
 {% block content %}
 <section class="page">
   <section class="duty-panel" data-duty-panel="glass" {% if duty != 'glass' %}hidden{% endif %}>
-    <h1 class="page-title">洗玻璃班表</h1>
-    <p class="muted">已预排多轮，大家看到的是同一份。当前班会标出。</p>
+    <h1 class="page-title">洗玻璃 · 本轮班表</h1>
+    <p class="muted">只看本轮。已完成班次会标成完成色，当前待洗会高亮。</p>
 
     <section class="panel">
       <h2 class="panel-title">实际完成次数</h2>
@@ -15,22 +15,20 @@
       </ul>
     </section>
 
-    {% if not rounds_data %}
-    <p class="empty">暂无班表。</p>
-    {% endif %}
-
-    {% for item in rounds_data %}
+    {% if not glass_shifts %}
+    <p class="empty">暂无本轮班表。</p>
+    {% else %}
     <section class="panel">
       <div class="panel-head">
-        <h2 class="panel-title">第 {{ item.round.round_number }} 轮</h2>
-        <span class="badge badge-{{ item.round.status }}">
-          {% if item.round.status == 'published' %}进行中/待进行
-          {% elif item.round.status == 'completed' %}已完成
-          {% else %}草稿{% endif %}
-        </span>
+        <h2 class="panel-title">本轮班次{% if glass_round %}（第 {{ glass_round.round_number }} 轮）{% endif %}</h2>
+        {% if current %}
+        <span class="badge badge-published">进行中 · 第 {{ current.shift_number }} 班</span>
+        {% else %}
+        <span class="badge badge-completed">本轮已完成</span>
+        {% endif %}
       </div>
       <ol class="shift-list">
-        {% for s in item.shifts %}
+        {% for s in glass_shifts %}
         <li class="shift-item {% if s.status == 'completed' %}done{% endif %}{% if current and current.id == s.id %} current-shift{% endif %}">
           <div class="shift-num">第 {{ s.shift_number }} 班</div>
           <div class="shift-pair">{{ s.member1_name }} · {{ s.member2_name }}</div>
@@ -47,12 +45,12 @@
         {% endfor %}
       </ol>
     </section>
-    {% endfor %}
+    {% endif %}
   </section>
 
   <section class="duty-panel" data-duty-panel="magnet" {% if duty != 'magnet' %}hidden{% endif %}>
-    <h1 class="page-title">洗磁子班表</h1>
-    <p class="muted">本轮 7 班、每人 2 次，与洗玻璃互不影响。当前班会标出。</p>
+    <h1 class="page-title">洗磁子 · 本轮班表</h1>
+    <p class="muted">只看本轮 7 班。已完成班次会标成完成色，当前待洗会高亮。</p>
 
     <section class="panel">
       <h2 class="panel-title">本轮进度（每人 2 次）</h2>

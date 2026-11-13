@@ -3,7 +3,7 @@
 {% block content %}
 <section class="page">
   <h1 class="page-title">{% if duty == 'magnet' %}洗磁子调班{% else %}洗玻璃调班{% endif %}</h1>
-  <p class="muted">只调<strong>当前最近这一班</strong>：选出临时有事的人，再选一个换上来的人。原搭档继续留在本班。</p>
+  <p class="muted">只调<strong>当前这一班</strong>：选出临时有事的人，再选一个换上来的人。原搭档继续留在本班。</p>
 
   {% if error %}
   <div class="flash flash-error">{{ error }}</div>
@@ -13,14 +13,14 @@
   <p class="empty">当前没有进行中的{% if duty == 'magnet' %}洗磁子{% else %}洗玻璃{% endif %}班次，无法调班。</p>
   {% else %}
   <div class="panel {% if duty == 'magnet' %}hero-magnet{% endif %}" style="padding:14px">
-    <p class="muted" style="margin-top:0">当前最近班次</p>
+    <p class="muted" style="margin-top:0">当前班次</p>
     <p class="pair-names" style="font-size:1.25rem;margin:0">
       {{ current.member1_name }} · {{ current.member2_name }}
     </p>
     {% if duty == 'magnet' %}
     <p class="round-meta">第 {{ current.shift_number }} / 7 班</p>
     {% else %}
-    <p class="round-meta">第 {{ round_number }} 轮 · 第 {{ current.shift_number }} 班</p>
+    <p class="round-meta">第 {{ current.shift_number }} 班 · 单班实时</p>
     {% endif %}
   </div>
 

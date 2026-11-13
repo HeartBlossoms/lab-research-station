@@ -65,7 +65,7 @@
       <ul class="history-list">
         {% for c in completions %}
         <li>
-          <div class="history-main">第 {{ c.round_number }} 轮 · 第 {{ c.shift_number }} 班 · {{ c.member1_name }} · {{ c.member2_name }}</div>
+          <div class="history-main">第 {{ c.shift_number }} 班 · {{ c.member1_name }} · {{ c.member2_name }}</div>
           <div class="muted">完成于 {{ c.completed_at }}{% if c.completed_by_name %} · 由 {{ c.completed_by_name }} 确认{% endif %}</div>
         </li>
         {% endfor %}

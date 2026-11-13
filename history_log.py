@@ -217,6 +217,24 @@ def undo_last(conn: sqlite3.Connection) -> dict[str, Any]:
         if later:
             return {"ok": False, "error": "后面已有完成记录，请先撤销更新的操作"}
 
+        # 单班模式：先删掉完成后自动生成的下一班
+        next_id = payload.get("created_next_shift_id")
+        if next_id:
+            conn.execute(
+                "DELETE FROM shifts WHERE id = ? AND status = 'pending'",
+                (next_id,),
+            )
+        else:
+            conn.execute(
+                """
+                DELETE FROM shifts
+                WHERE status = 'pending'
+                  AND round_id = ?
+                  AND shift_number > ?
+                """,
+                (payload["round_id"], payload["shift_number"]),
+            )
+
         conn.execute(
             """
             UPDATE shifts
@@ -225,12 +243,17 @@ def undo_last(conn: sqlite3.Connection) -> dict[str, Any]:
             """,
             (shift_id,),
         )
+        # 保证只剩这一班 pending
+        conn.execute(
+            "DELETE FROM shifts WHERE status = 'pending' AND id <> ?",
+            (shift_id,),
+        )
         if payload.get("round_was_completed"):
             conn.execute(
                 "UPDATE rounds SET status = 'published' WHERE id = ?",
                 (payload["round_id"],),
             )
-        summary = f"撤销完成：第 {payload['round_number']} 轮第 {payload['shift_number']} 班"
+        summary = f"撤销完成：第 {payload['shift_number']} 班"
 
     elif action_type == "swap":
         round_id = payload["round_id"]
@@ -367,6 +390,11 @@ def reset_to_default(conn: sqlite3.Connection) -> dict[str, Any]:
     # 默认快照里的调班展示记录，若对应班次已实际洗过则保留事实优先；
     # 未洗班次按默认表，并清掉「仅影响未洗班」的临时调班记录会随 restore 还原。
     _refresh_round_statuses(conn)
+
+    # 洗玻璃已改为单班实时生成，恢复后裁掉预排的后续 pending
+    import schedule_logic
+
+    schedule_logic.migrate_to_single_shift_mode(conn)
 
     summary = (
         f"一键恢复默认排班表（已保留 {kept} 个已洗班次，仅重置后面未洗班次）"

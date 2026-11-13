@@ -91,21 +91,37 @@ def create_app() -> Flask:
     @app.route("/schedule")
     def schedule_page():
         with db_session() as conn:
-            rounds = conn.execute(
-                "SELECT * FROM rounds ORDER BY round_number ASC"
-            ).fetchall()
-            rounds_data = []
-            for r in rounds:
-                shifts = logic.get_shifts_for_round(conn, r["id"])
-                rounds_data.append({"round": dict(r), "shifts": [dict(s) for s in shifts]})
-            stats = logic.completion_stats(conn)
             current = logic.get_current_pending_shift(conn)
+            glass_round = None
+            glass_shifts: list = []
+            if current:
+                glass_round = {
+                    "id": current["round_id"],
+                    "round_number": current["round_number"],
+                    "status": "published",
+                }
+                glass_shifts = [dict(s) for s in logic.get_shifts_for_round(conn, current["round_id"])]
+            else:
+                last_round = conn.execute(
+                    """
+                    SELECT * FROM rounds
+                    ORDER BY round_number DESC
+                    LIMIT 1
+                    """
+                ).fetchone()
+                if last_round:
+                    glass_round = dict(last_round)
+                    glass_shifts = [
+                        dict(s) for s in logic.get_shifts_for_round(conn, last_round["id"])
+                    ]
+            stats = logic.completion_stats(conn)
             magnet_shifts = magnet.list_magnet_shifts(conn)
             magnet_current = magnet.get_current_magnet_shift(conn)
             magnet_board = magnet.magnet_progress_board(conn)
         return render_template(
             "schedule.html",
-            rounds_data=rounds_data,
+            glass_round=glass_round,
+            glass_shifts=glass_shifts,
             stats=stats,
             current=current,
             magnet_shifts=magnet_shifts,
