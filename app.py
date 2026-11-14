@@ -11,9 +11,9 @@ from db import db_session, ensure_db, utc_now
 
 
 EXPERIMENT_STEPS = {
-    "spin-coating": {"title": "旋涂"},
-    "selenization": {"title": "硒化退火"},
-    "cds": {"title": "长硫化镉"},
+    "spin-coating": {"title": "旋涂", "template": "experiments/spin_coating.html"},
+    "selenization": {"title": "硒化退火", "template": "experiments/selenization.html"},
+    "cds": {"title": "长硫化镉", "template": "experiments/cds.html"},
     "window-layer": {
         "title": "长窗口层",
         "template": "experiments/window_layer.html",

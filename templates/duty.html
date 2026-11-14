@@ -65,26 +65,27 @@
       <a class="btn btn-secondary btn-block" href="{{ url_for('preferences_page', duty='glass') }}">填写搭档偏好</a>
     </div>
 
-    <section class="panel wash-steps">
-      <h2 class="panel-title">
-        <span>洗玻璃步骤</span>
-        <span class="protocol-tag">Protocol</span>
-      </h2>
+    <section class="panel wash-steps procedure-section" id="glass-wash-steps">
+      <h2 class="panel-title">洗玻璃步骤</h2>
       <ol class="step-list">
         <li>
+          <strong>区分玻璃正反面</strong>
+          <span class="step-note">用锡灯区分钠钙玻璃的正反面。</span>
+        </li>
+        <li>
           <strong>手洗（碱液）</strong>
-          <span class="step-note">用<span class="step-em">碱液</span>手工清洗，冲净后再进入超声</span>
+          <span class="step-note">用玻璃清洗剂（碱液）去除表面杂质，冲净后再超声清洗。</span>
         </li>
         <li>
           <strong>超声波清洗</strong>
-          <p class="step-callout">记得预热超声波设备</p>
-          <span class="step-note">预热后按下列顺序各超声 <em>30 分钟以上</em></span>
+          <p class="step-callout">超声机水浴预热至 60 ℃，按下列顺序各超声 30 分钟。</p>
+          <p class="step-note">酒精易燃，须按本机说明及实验室认可的溶剂超声规程操作，勿将酒精直接倒入普通超声槽。</p>
           <ol class="step-sublist">
-            <li><span class="solute-idx">01</span><span class="solute-name">碱液</span><span class="solute-time">≥ 30 min</span></li>
-            <li><span class="solute-idx">02</span><span class="solute-name">去离子水</span><span class="solute-time">≥ 30 min</span></li>
-            <li><span class="solute-idx">03</span><span class="solute-name">酒精</span><span class="solute-time">≥ 30 min</span></li>
-            <li><span class="solute-idx">04</span><span class="solute-name">去离子水（第 1 遍）</span><span class="solute-time">≥ 30 min</span></li>
-            <li><span class="solute-idx">05</span><span class="solute-name">去离子水（第 2 遍）</span><span class="solute-time">≥ 30 min</span></li>
+            <li><span class="solute-idx">01</span><span class="solute-name">碱液</span><span class="solute-time">30 min</span></li>
+            <li><span class="solute-idx">02</span><span class="solute-name">去离子水</span><span class="solute-time">30 min</span></li>
+            <li><span class="solute-idx">03</span><span class="solute-name">酒精</span><span class="solute-time">30 min</span></li>
+            <li><span class="solute-idx">04</span><span class="solute-name">去离子水（酒精后第 1 遍）</span><span class="solute-time">30 min</span></li>
+            <li><span class="solute-idx">05</span><span class="solute-name">去离子水（酒精后第 2 遍）</span><span class="solute-time">30 min</span></li>
           </ol>
         </li>
       </ol>

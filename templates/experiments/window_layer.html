@@ -1,10 +1,10 @@
-<p class="muted">按《窗口层.docx》整理的设备操作草稿。上机前请和设备负责人核对标出的待确认项。</p>
+<p class="muted">在 CdS 缓冲层上进行真空溅射。工艺记录的真空压强为 <strong>2 × 10<sup>−4</sup> Pa</strong>，先沉积 <strong>50 nm i-ZnO</strong>，再沉积 <strong>200 nm ITO</strong>。</p>
 
 <nav class="procedure-jump" aria-label="窗口层步骤">
   <a href="#startup">开机准备</a>
   <a href="#vacuum">抽真空</a>
-  <a href="#first-layer">第一层</a>
-  <a href="#second-layer">第二层</a>
+  <a href="#first-layer">i-ZnO</a>
+  <a href="#second-layer">ITO</a>
   <a href="#unload">取片</a>
   <a href="#shutdown">关机</a>
 </nav>
@@ -30,11 +30,11 @@
     <li>关闭预抽阀 A，依次打开分子泵前级 A、分子泵 A。原笔记记录在 <code>spd</code> 开始上升时打开电动插板阀 A，继续抽气。</li>
     <li>打开真空计电源开关，查看读数，抽至 <strong>4.00E−4</strong>。</li>
   </ol>
-  <p class="procedure-note"><strong>待确认</strong> 真空计读数单位、插板阀的允许开启条件，以及原笔记所说「腔室阀门先拧紧，抽一会再拧松」对应的部件和时机。</p>
+  <p class="procedure-note"><strong>待确认</strong> 面板读数 4.00E−4 的单位，以及它与工艺压强 2 × 10<sup>−4</sup> Pa 各自对应的工序节点。插板阀的允许开启条件和原笔记所指的腔室阀门操作也待核对。</p>
 </section>
 
 <section class="panel procedure-section" id="first-layer">
-  <h2 class="panel-title">3. 溅射第一层</h2>
+  <h2 class="panel-title">3. 溅射 i-ZnO（50 nm）</h2>
   <ol>
     <li>打开溅射电源。原笔记的面板记录为「上 75，下 50」。</li>
     <li>在「工序系统」把 B 室基台旋转设为 <strong>2</strong>，点中间的「启动」。</li>
@@ -48,7 +48,7 @@
 </section>
 
 <section class="panel procedure-section" id="second-layer">
-  <h2 class="panel-title">4. 溅射第二层</h2>
+  <h2 class="panel-title">4. 溅射 ITO（200 nm）</h2>
   <ol>
     <li>将 B 室基台旋转设为 <strong>2</strong> 并点「启动」。将 Ar 设为 <strong>48.8</strong>，打开气路阀 A3。</li>
     <li>将 A 室压力调节设为 <strong>22</strong> 并点「位置调整」。待皮拉尼计 A 达到 <strong>8.0E+00 或以上</strong>，开启射频电源 2，观察 A 室是否起辉。原笔记还标注了左侧设备的两个开关。</li>
@@ -56,7 +56,7 @@
     <li>定时 <strong>20 分钟</strong>。打开挡板 A3，从腔室内确认挡板打开后开始计时。</li>
     <li>计时结束后，停止射频电源 2、关闭挡板 A3，把 Ar 设为 0 并关闭气路阀 A3。将基台旋转设为 0 并点「启动」，将 A 室压力调节设为「全关」，关闭左侧设备的两个开关。</li>
   </ol>
-  <p class="procedure-note"><strong>待确认</strong> 两层的靶材名称、流量和压力读数单位、溅射电源面板「上 75，下 50」的含义，以及左侧两个开关的名称。</p>
+  <p class="procedure-note"><strong>待确认</strong> 流量和压力读数单位、溅射电源面板「上 75，下 50」的含义，以及左侧两个开关的名称。</p>
 </section>
 
 <section class="panel procedure-section" id="unload">
