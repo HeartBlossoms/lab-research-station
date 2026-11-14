@@ -3,7 +3,7 @@
 {% block content %}
 <section class="page">
   <h1 class="page-title">{% if duty == 'magnet' %}洗磁子调班{% else %}洗玻璃调班{% endif %}</h1>
-  <p class="muted">只调<strong>当前这一班</strong>：选出临时有事的人，再选一个换上来的人。原搭档继续留在本班。洗玻璃调班后，未展示的后续轮次会自动按新班表重排。</p>
+  <p class="muted">选择当前班要调走的人，以及后续班要换上来的人。原搭档继续留在本班。{% if duty == 'magnet' %}如遇相邻班有人重复，系统会尝试调整后续待洗班的顺序。{% else %}调班后，后续轮次会自动重排。{% endif %}</p>
 
   {% if error %}
   <div class="flash flash-error">{{ error }}</div>
@@ -24,8 +24,12 @@
     {% endif %}
   </div>
 
+  {% if enter_options %}
   <form method="post" class="stack-form panel" action="{{ url_for('swap_page', duty=duty) }}">
     <input type="hidden" name="duty" value="{{ duty }}">
+    {% if duty == 'magnet' %}
+    <input type="hidden" name="magnet_shift_id" value="{{ current.id }}">
+    {% endif %}
     <label>
       <span>谁临时有事要调走</span>
       <select name="leave_member_id" required>
@@ -46,6 +50,9 @@
     </label>
     <button type="submit" class="btn btn-primary btn-block {% if duty == 'magnet' %}btn-magnet{% endif %}">确认调班</button>
   </form>
+  {% else %}
+  <p class="empty">本轮已没有可对调的后续待洗班次。</p>
+  {% endif %}
   {% endif %}
 
   <section class="panel">

@@ -178,6 +178,21 @@
       <a class="btn btn-secondary btn-block" href="{{ url_for('preferences_page', duty='magnet') }}">填写搭档偏好</a>
     </div>
 
+    <section class="panel wash-steps" id="magnet-wash-steps">
+      <h2 class="panel-title">洗磁子步骤</h2>
+      <ol class="step-sublist">
+        <li><span class="solute-idx">01</span><span class="solute-name">酒精（第一遍）</span><span class="solute-time">超声 20 min</span></li>
+        <li><span class="solute-idx">02</span><span class="solute-name">丙酮</span><span class="solute-time">超声 20 min</span></li>
+        <li><span class="solute-idx">03</span><span class="solute-name">酒精（第二遍）</span><span class="solute-time">超声 20 min</span></li>
+        <li><span class="solute-idx">04</span><span class="solute-name">去离子水（第一遍）</span><span class="solute-time">超声 20 min</span></li>
+        <li><span class="solute-idx">05</span><span class="solute-name">去离子水（第二遍）</span><span class="solute-time">超声 20 min</span></li>
+        <li><span class="solute-idx">06</span><span class="solute-name">刮磁子，去除表面脏东西</span></li>
+        <li><span class="solute-idx">07</span><span class="solute-name">去离子水（第三遍）</span><span class="solute-time">超声 20 min</span></li>
+        <li><span class="solute-idx">08</span><span class="solute-name">用无尘布擦干</span></li>
+      </ol>
+      <p class="step-note">酒精和丙酮按实验室批准的溶剂超声规程操作。</p>
+    </section>
+
     {% if magnet_board %}
     <section class="panel">
       <h2 class="panel-title">本轮进度（每人 2 次）</h2>

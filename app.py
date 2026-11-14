@@ -257,10 +257,13 @@ def create_app() -> Flask:
                     try:
                         leave_id = int(request.form.get("leave_member_id") or 0)
                         enter_id = int(request.form.get("enter_member_id") or 0)
+                        expected_shift_id = int(request.form["magnet_shift_id"]) if "magnet_shift_id" in request.form else None
                     except ValueError:
                         error = "请选择有效的人员"
                     else:
-                        result = magnet.apply_magnet_person_swap(conn, leave_id, enter_id)
+                        result = magnet.apply_magnet_person_swap(
+                            conn, leave_id, enter_id, expected_shift_id=expected_shift_id
+                        )
                         if result.get("ok"):
                             flash(result["message"], "ok")
                             return redirect(url_for("swap_page", duty="magnet"))

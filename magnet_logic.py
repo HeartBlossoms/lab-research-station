@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sqlite3
+from itertools import permutations
 from typing import Any
 
 import json
@@ -272,24 +273,47 @@ def _validate_magnet_sequence(
     return True, ""
 
 
-def find_member_pending_magnet_shift(
-    conn: sqlite3.Connection,
-    member_id: int,
-) -> sqlite3.Row | None:
-    return conn.execute(
-        """
-        SELECT * FROM magnet_shifts
-        WHERE status = 'pending'
-          AND (member1_id = ? OR member2_id = ?)
-        ORDER BY shift_number ASC
-        LIMIT 1
-        """,
-        (member_id, member_id),
-    ).fetchone()
+def _plan_magnet_swap(
+    shifts: list[dict[str, Any]],
+    current_index: int,
+    leave_id: int,
+    enter_id: int,
+    avoid_sets: list[frozenset[int]],
+) -> tuple[list[tuple[int, int]] | None, int | None]:
+    pairs = [(s["member1_id"], s["member2_id"]) for s in shifts]
+    statuses = [s["status"] for s in shifts]
+    later = [i for i in range(current_index + 1, len(shifts)) if statuses[i] == "pending"]
+    candidates = [
+        i for i in later
+        if enter_id in pairs[i] and leave_id not in pairs[i]
+    ]
+    best = None
+    for target in candidates:
+        proposal = pairs.copy()
+        proposal[current_index] = tuple(enter_id if m == leave_id else m for m in pairs[current_index])
+        proposal[target] = tuple(leave_id if m == enter_id else m for m in pairs[target])
+        if _validate_magnet_sequence(proposal, statuses, avoid_sets)[0]:
+            return proposal, target
+
+        # 整对调整后续待洗班的位置，保留各人的次数和已完成班次。
+        for order in permutations(later):
+            moved = sum(dst != src for dst, src in zip(later, order))
+            distance = sum(abs(dst - src) for dst, src in zip(later, order))
+            score = (moved, distance, target)
+            if best is not None and score >= best[0]:
+                continue
+            reordered = proposal.copy()
+            for dst, src in zip(later, order):
+                reordered[dst] = proposal[src]
+            if _validate_magnet_sequence(reordered, statuses, avoid_sets)[0]:
+                best = (score, reordered, target)
+    if best is not None:
+        return best[1], best[2]
+    return None, None
 
 
 def magnet_swap_form_options(conn: sqlite3.Connection) -> dict[str, Any]:
-    """调班只针对最近一班：调走的人=当前班两人；换上的人=其余五人。"""
+    """调班只针对当前班，候选人须有后续待洗班次。"""
     ensure_magnet_ready(conn)
     current = get_current_magnet_shift(conn)
     if not current:
@@ -299,10 +323,16 @@ def magnet_swap_form_options(conn: sqlite3.Connection) -> dict[str, Any]:
         {"member_id": current["member2_id"], "name": current["member2_name"]},
     ]
     on_duty = {current["member1_id"], current["member2_id"]}
+    available = {
+        s[key]
+        for s in list_magnet_shifts(conn)
+        if s["status"] == "pending" and s["shift_number"] > current["shift_number"]
+        for key in ("member1_id", "member2_id")
+    }
     enter_options = [
         {"member_id": m["id"], "name": m["name"]}
         for m in ordered_members(conn)
-        if m["id"] not in on_duty
+        if m["id"] in available - on_duty
     ]
     return {
         "leave_options": leave_options,
@@ -315,6 +345,7 @@ def apply_magnet_person_swap(
     conn: sqlite3.Connection,
     leave_member_id: int,
     enter_member_id: int,
+    expected_shift_id: int | None = None,
 ) -> dict[str, Any]:
     """单人调班：两人互换，各自原搭档继续留在原班。只调当前待洗班。"""
     ensure_magnet_ready(conn)
@@ -324,62 +355,40 @@ def apply_magnet_person_swap(
     current = get_current_magnet_shift(conn)
     if not current:
         return {"ok": False, "error": "当前没有待洗的洗磁子班次"}
+    if expected_shift_id is not None and current["id"] != expected_shift_id:
+        return {"ok": False, "error": "当前班次已更新，请确认新班次后再调班"}
 
     if leave_member_id not in (current["member1_id"], current["member2_id"]):
         return {"ok": False, "error": "只能调当前最近这一班的人"}
-
-    sa = conn.execute(
-        "SELECT * FROM magnet_shifts WHERE id = ?",
-        (current["id"],),
-    ).fetchone()
-    sb = find_member_pending_magnet_shift(conn, enter_member_id)
-    if not sa:
-        return {"ok": False, "error": "要调走的人不在未完成班次中"}
-    if not sb:
-        return {"ok": False, "error": "换上来的人本轮没有更近的待洗班次可对调"}
-    if sa["id"] == sb["id"]:
+    if enter_member_id in (current["member1_id"], current["member2_id"]):
         return {"ok": False, "error": "两人已在同一班，无需对调"}
 
     all_shifts = list_magnet_shifts(conn)
-    sequence = [(s["member1_id"], s["member2_id"]) for s in all_shifts]
-    statuses = [s["status"] for s in all_shifts]
-    ia = sa["shift_number"] - 1
-    ib = sb["shift_number"] - 1
-    before_a = sequence[ia]
-    before_b = sequence[ib]
-
-    def replace_person(pair: tuple[int, int], old: int, new: int) -> tuple[int, int]:
-        a, b = pair
-        if a == old:
-            return (new, b)
-        if b == old:
-            return (a, new)
-        raise ValueError("成员不在该班")
-
-    try:
-        sequence[ia] = replace_person(sequence[ia], leave_member_id, enter_member_id)
-        sequence[ib] = replace_person(sequence[ib], enter_member_id, leave_member_id)
-    except ValueError as exc:
-        return {"ok": False, "error": str(exc)}
-
-    ok, reason = _validate_magnet_sequence(sequence, statuses, avoid_pair_sets(conn))
-    if not ok:
-        return {"ok": False, "error": f"调班后冲突：{reason}，当前班继续待办"}
-
-    conn.execute(
-        """
-        UPDATE magnet_shifts SET member1_id = ?, member2_id = ?
-        WHERE shift_number = ?
-        """,
-        (sequence[ia][0], sequence[ia][1], sa["shift_number"]),
+    ia = next(i for i, s in enumerate(all_shifts) if s["id"] == current["id"])
+    if not any(
+        s["status"] == "pending" and enter_member_id in (s["member1_id"], s["member2_id"])
+        for s in all_shifts[ia + 1:]
+    ):
+        return {"ok": False, "error": "换上来的人本轮没有后续待洗班次可对调"}
+    sequence, ib = _plan_magnet_swap(
+        all_shifts, ia, leave_member_id, enter_member_id, avoid_pair_sets(conn)
     )
-    conn.execute(
-        """
-        UPDATE magnet_shifts SET member1_id = ?, member2_id = ?
-        WHERE shift_number = ?
-        """,
-        (sequence[ib][0], sequence[ib][1], sb["shift_number"]),
-    )
+    if sequence is None or ib is None:
+        return {"ok": False, "error": "这两人对调后无法同时满足搭档和相邻班规则，请换一位候选人"}
+
+    sa, sb = all_shifts[ia], all_shifts[ib]
+    before_a = (sa["member1_id"], sa["member2_id"])
+    before_b = (sb["member1_id"], sb["member2_id"])
+    changes = []
+    for shift, pair in zip(all_shifts, sequence):
+        before = (shift["member1_id"], shift["member2_id"])
+        if set(before) == set(pair):
+            continue
+        conn.execute(
+            "UPDATE magnet_shifts SET member1_id = ?, member2_id = ? WHERE id = ?",
+            (*pair, shift["id"]),
+        )
+        changes.append({"shift_number": shift["shift_number"], "before": before, "after": pair})
 
     leave_name = next(m["name"] for m in ordered_members(conn) if m["id"] == leave_member_id)
     enter_name = next(m["name"] for m in ordered_members(conn) if m["id"] == enter_member_id)
@@ -388,7 +397,13 @@ def apply_magnet_person_swap(
     after_a_label = pair_label(conn, sequence[ia][0], sequence[ia][1])
     after_b_label = pair_label(conn, sequence[ib][0], sequence[ib][1])
 
-    participants = f"{leave_name} ↔ {enter_name}（洗磁子单人调班，搭档继续）"
+    extra = [
+        f"第 {change['shift_number']} 班 {pair_label(conn, *change['after'])}"
+        for change in changes
+        if change["shift_number"] not in (sa["shift_number"], sb["shift_number"])
+    ]
+    suffix = f"。一并重排：{'、'.join(extra)}" if extra else ""
+    participants = f"{leave_name} ↔ {enter_name}（洗磁子单人调班）{suffix}"
     conn.execute(
         """
         INSERT INTO magnet_swap_records
@@ -411,7 +426,7 @@ def apply_magnet_person_swap(
     history_log.log_action(
         conn,
         "magnet_swap",
-        f"洗磁子调班：{leave_name} ↔ {enter_name}（搭档继续）",
+        f"洗磁子调班：{leave_name} ↔ {enter_name}{suffix}",
         {
             "shift_a_number": sa["shift_number"],
             "shift_b_number": sb["shift_number"],
@@ -421,11 +436,12 @@ def apply_magnet_person_swap(
             "after_b": list(sequence[ib]),
             "leave_name": leave_name,
             "enter_name": enter_name,
+            "changes": changes,
         },
     )
     return {
         "ok": True,
-        "message": f"洗磁子调班已生效：{leave_name} 与 {enter_name} 对调（搭档继续）。现为 {after_a_label}",
+        "message": f"洗磁子调班已生效：{leave_name} 与 {enter_name} 对调。本班现为 {after_a_label}{suffix}",
         "after_a": after_a_label,
         "after_b": after_b_label,
     }
@@ -516,22 +532,18 @@ def undo_magnet_last(conn: sqlite3.Connection) -> dict[str, Any]:
         summary = f"撤销洗磁子完成：第 {payload['shift_number']} 班"
 
     elif action_type == "magnet_swap":
-        before_a = payload["before_a"]
-        before_b = payload["before_b"]
-        conn.execute(
-            """
-            UPDATE magnet_shifts SET member1_id = ?, member2_id = ?
-            WHERE shift_number = ?
-            """,
-            (before_a[0], before_a[1], payload["shift_a_number"]),
-        )
-        conn.execute(
-            """
-            UPDATE magnet_shifts SET member1_id = ?, member2_id = ?
-            WHERE shift_number = ?
-            """,
-            (before_b[0], before_b[1], payload["shift_b_number"]),
-        )
+        changes = payload.get("changes") or [
+            {"shift_number": payload["shift_a_number"], "before": payload["before_a"]},
+            {"shift_number": payload["shift_b_number"], "before": payload["before_b"]},
+        ]
+        for change in changes:
+            conn.execute(
+                """
+                UPDATE magnet_shifts SET member1_id = ?, member2_id = ?
+                WHERE shift_number = ?
+                """,
+                (*change["before"], change["shift_number"]),
+            )
         conn.execute(
             """
             DELETE FROM magnet_swap_records
