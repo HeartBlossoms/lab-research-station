@@ -11,11 +11,17 @@ from db import db_session, ensure_db, utc_now
 
 
 EXPERIMENT_STEPS = {
-    "spin-coating": {"title": "旋涂", "template": "experiments/spin_coating.html"},
-    "selenization": {"title": "硒化退火", "template": "experiments/selenization.html"},
-    "cds": {"title": "长硫化镉", "template": "experiments/cds.html"},
+    "spin-coating": {
+        "title": "制备 CZTS 前驱体薄膜",
+        "template": "experiments/spin_coating.html",
+    },
+    "selenization": {
+        "title": "制备 CZTSSe 吸收层",
+        "template": "experiments/selenization.html",
+    },
+    "cds": {"title": "制备 CdS 缓冲层", "template": "experiments/cds.html"},
     "window-layer": {
-        "title": "长窗口层",
+        "title": "制备 i-ZnO/ITO 窗口层",
         "template": "experiments/window_layer.html",
     },
 }
