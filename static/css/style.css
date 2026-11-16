@@ -792,10 +792,6 @@ select:focus {
   background: var(--card);
 }
 
-.experiment-step[open], .experiment-step:hover {
-  border-color: var(--color-indigo);
-}
-
 .experiment-step-summary {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -809,9 +805,11 @@ select:focus {
 
 .experiment-step-summary::-webkit-details-marker { display: none; }
 
+.experiment-step-summary:hover { background: #f8fafc; }
+
 .experiment-step-summary:focus-visible {
-  outline: 2px solid var(--color-indigo);
-  outline-offset: 2px;
+  outline: 2px solid var(--muted);
+  outline-offset: -3px;
 }
 
 .experiment-step-number {
@@ -828,15 +826,14 @@ select:focus {
 .experiment-step-chevron {
   width: 8px;
   height: 8px;
-  margin: 0 4px 4px;
+  margin-inline: 4px;
   border-right: 2px solid var(--muted);
   border-bottom: 2px solid var(--muted);
-  transform: rotate(45deg);
+  transform: translateY(-2px) rotate(45deg);
 }
 
 .experiment-step[open] .experiment-step-chevron {
-  margin: 4px 4px 0;
-  transform: rotate(225deg);
+  transform: translateY(2px) rotate(225deg);
 }
 
 .experiment-step-content {
@@ -844,6 +841,50 @@ select:focus {
   border-top: 1px solid var(--line-soft);
   background: var(--color-mist);
   border-radius: 0 0 var(--radius-buttons) var(--radius-buttons);
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  .experiment-step-chevron {
+    transition: transform 420ms cubic-bezier(.22, 1.7, .46, 1);
+  }
+
+  .experiment-step-number {
+    transition: transform 300ms cubic-bezier(.22, 1.65, .46, 1);
+  }
+
+  .experiment-step-summary:active .experiment-step-number {
+    transform: scale(.9);
+    transition-duration: 100ms;
+  }
+
+  @supports (interpolate-size: allow-keywords) and selector(::details-content) {
+    .experiment-step::details-content {
+      interpolate-size: allow-keywords;
+      block-size: 0;
+      overflow: clip;
+      opacity: 0;
+      transition:
+        block-size 360ms cubic-bezier(.22, .8, .25, 1),
+        opacity 200ms ease-out,
+        content-visibility 360ms allow-discrete;
+    }
+
+    .experiment-step[open]::details-content {
+      block-size: auto;
+      opacity: 1;
+    }
+  }
+
+  @supports not ((interpolate-size: allow-keywords) and selector(::details-content)) {
+    .experiment-step[open] .experiment-step-content {
+      animation: experiment-content-in 220ms ease-out;
+    }
+  }
+}
+
+@keyframes experiment-content-in {
+  from { opacity: 0; translate: 0 -4px; }
+  to { opacity: 1; translate: 0 0; }
 }
 
 .procedure-jump {
