@@ -789,6 +789,7 @@ select:focus {
 .experiment-step {
   border: 1px solid var(--line-soft);
   border-radius: var(--radius-buttons);
+  overflow: clip;
   background: var(--card);
 }
 
@@ -798,7 +799,7 @@ select:focus {
   align-items: center;
   gap: 12px;
   padding: 14px;
-  border-radius: inherit;
+  border-radius: var(--radius-buttons);
   cursor: pointer;
   list-style: none;
 }
