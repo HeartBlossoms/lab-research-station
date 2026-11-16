@@ -161,15 +161,13 @@ def create_app() -> Flask:
         return render_template("history.html", duty=_duty_mode(), **payload)
 
     @app.get("/experiments")
-    def experiments_page():
-        return render_template("experiments/index.html", steps=EXPERIMENT_STEPS)
-
     @app.get("/experiments/<step_id>")
-    def experiment_step(step_id: str):
-        step = EXPERIMENT_STEPS.get(step_id)
-        if step is None:
+    def experiments_page(step_id: str | None = None):
+        if step_id is not None and step_id not in EXPERIMENT_STEPS:
             abort(404)
-        return render_template("experiments/step.html", step=step)
+        return render_template(
+            "experiments/index.html", steps=EXPERIMENT_STEPS, open_step=step_id
+        )
 
     @app.route("/preferences", methods=["GET", "POST"])
     @app.route("/duty/preferences", methods=["GET", "POST"])

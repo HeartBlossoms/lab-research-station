@@ -787,20 +787,31 @@ select:focus {
 }
 
 .experiment-step {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  align-items: center;
-  gap: 12px;
-  padding: 14px;
   border: 1px solid var(--line-soft);
   border-radius: var(--radius-buttons);
   background: var(--card);
-  color: var(--text);
 }
 
-.experiment-step:hover {
+.experiment-step[open], .experiment-step:hover {
   border-color: var(--color-indigo);
-  text-decoration: none;
+}
+
+.experiment-step-summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border-radius: inherit;
+  cursor: pointer;
+  list-style: none;
+}
+
+.experiment-step-summary::-webkit-details-marker { display: none; }
+
+.experiment-step-summary:focus-visible {
+  outline: 2px solid var(--color-indigo);
+  outline-offset: 2px;
 }
 
 .experiment-step-number {
@@ -814,9 +825,25 @@ select:focus {
   font-weight: 700;
 }
 
-.experiment-step-status, .experiment-back {
-  color: var(--muted);
-  font-size: var(--text-body);
+.experiment-step-chevron {
+  width: 8px;
+  height: 8px;
+  margin: 0 4px 4px;
+  border-right: 2px solid var(--muted);
+  border-bottom: 2px solid var(--muted);
+  transform: rotate(45deg);
+}
+
+.experiment-step[open] .experiment-step-chevron {
+  margin: 4px 4px 0;
+  transform: rotate(225deg);
+}
+
+.experiment-step-content {
+  padding: 0 clamp(12px, 3vw, 24px) 16px;
+  border-top: 1px solid var(--line-soft);
+  background: var(--color-mist);
+  border-radius: 0 0 var(--radius-buttons) var(--radius-buttons);
 }
 
 .procedure-jump {

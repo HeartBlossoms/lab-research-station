@@ -6,11 +6,16 @@
   <ol class="experiment-steps" aria-label="器件制备顺序">
     {% for step_id, step in steps.items() %}
     <li>
-      <a class="experiment-step" href="{{ url_for('experiment_step', step_id=step_id) }}">
-        <span class="experiment-step-number">{{ loop.index }}</span>
-        <strong>{{ step.title }}</strong>
-        <span class="experiment-step-status">{{ '查看步骤' if step.template else '待补充' }}</span>
-      </a>
+      <details class="experiment-step"{% if step_id == open_step %} open{% endif %}>
+        <summary class="experiment-step-summary">
+          <span class="experiment-step-number" aria-hidden="true">{{ loop.index }}</span>
+          <strong>{{ step.title }}</strong>
+          <span class="experiment-step-chevron" aria-hidden="true"></span>
+        </summary>
+        <div class="experiment-step-content">
+          {% include step.template %}
+        </div>
+      </details>
     </li>
     {% endfor %}
   </ol>

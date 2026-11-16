@@ -6,20 +6,19 @@
   <meta name="theme-color" content="#6366f1">
   <title>{% block title %}{{ app_title }}{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/fonts.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='20261114') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='20261116') }}">
   {% block head %}{% endblock %}
 </head>
 <body data-duty="{{ duty }}">
   {% set endpoint = request.endpoint %}
   {% set on_duty = endpoint in ('duty_page', 'schedule_page', 'history_page', 'swap_page', 'admin_page', 'preferences_page') %}
-  {% set on_experiments = endpoint in ('experiments_page', 'experiment_step') %}
   <div class="app-shell {{ 'duty-shell' if on_duty else 'directory-shell' }}">
     <header class="topbar">
       <a href="{{ url_for('index') }}" class="brand-link">{{ app_title }}</a>
       <nav class="site-nav" aria-label="主导航">
         <a href="{{ url_for('index') }}"{% if endpoint == 'index' %} aria-current="page"{% endif %}>首页</a>
         <a href="{{ url_for('duty_page', duty=duty) if on_duty else url_for('duty_page') }}"{% if on_duty %} data-duty-link aria-current="{{ 'page' if endpoint == 'duty_page' else 'location' }}"{% endif %}>实验室值日</a>
-        <a href="{{ url_for('experiments_page') }}"{% if on_experiments %} aria-current="{{ 'page' if endpoint == 'experiments_page' else 'location' }}"{% endif %}>实验流程</a>
+        <a href="{{ url_for('experiments_page') }}"{% if endpoint == 'experiments_page' %} aria-current="page"{% endif %}>实验流程</a>
       </nav>
     </header>
 
