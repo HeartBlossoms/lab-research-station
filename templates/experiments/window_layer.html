@@ -30,7 +30,7 @@
   </ol>
   <h3>正式抽气（约 1.5 小时）</h3>
   <ol>
-    <li>关闭预抽阀 A，依次打开分子泵前级阀 A、分子泵 A。观察 <code>spd</code> 开始上升，确认设备允许后打开电动插板阀 A，继续抽气。</li>
+    <li>关闭预抽阀 A，依次打开分子泵前级阀 A、分子泵 A。当 <code>spd</code> <strong>开始上升</strong>时，打开电动插板阀 A，继续抽气。</li>
     <li>在「真空系统」点开<strong>复合计 A</strong>右侧的「真空计电源开关」。通入工艺气体之前，等复合计 A 低于 <strong>4 × 10<sup>−4</sup> Pa</strong> 再准备溅射。面板单位标为「帕」，例如 <strong>3.5E−4</strong> 表示 <strong>3.5 × 10<sup>−4</sup> Pa</strong>，已达到这一步的要求。</li>
   </ol>
   <p class="procedure-note">原工艺另有 <strong>2 × 10<sup>−4</sup> Pa</strong> 的背景真空记录。现场纸质流程以 <strong>低于 4 × 10<sup>−4</sup> Pa</strong> 作为开始准备溅射的条件。</p>
@@ -39,13 +39,12 @@
 <section class="panel procedure-section" id="first-layer">
   <h2 class="panel-title">3. 溅射 i-ZnO（50 nm）</h2>
   <p>两层都在「工序系统」的<strong>「A 室压力调节」</strong>操作插板阀。用上排<strong>「位置」</strong>输入开度（%），点击<strong>「位置调整」</strong>。工作压力读取下排<strong>「恒压控制」右侧</strong>的数值（Pa）。</p>
-  <p class="procedure-note"><strong>起辉压力判据待核对。</strong>纸质流程写「恒压控制 &gt; 8 Pa」，原操作笔记写「皮拉尼计 A 达到 8 Pa 或以上」。两层起辉前均按本机已确认的判据操作。</p>
   <ol>
-    <li><strong>启动旋转、通气：</strong>在「工序系统」将 B 室基台旋转设为 <strong>2 转/分</strong>，点「启动」。将 <strong>Ar 设为 38.7 sccm</strong>、<strong>O₂ 设为 0.3 sccm</strong>，分别打开气路阀 <strong>A3</strong> 和 <strong>A2</strong>。</li>
-    <li><strong>起辉：</strong>将插板阀「位置」设为 <strong>22%</strong>，点「位置调整」。压力达到本机的起辉条件后，开启溅射电源。在「工序系统」右侧找到上方的<strong>「射频电源 1」</strong>，确认 <strong>SP 为 75 W</strong>，点击「开启」。观察 A 室是否起辉，等待实际功率 <code>Pf</code> 稳定。</li>
+    <li><strong>启动旋转、通气：</strong>在「工序系统」将<strong>B 室旋转台</strong>设为 <strong>2 转/分</strong>，点「启动」。将 <strong>Ar 设为 38.7 sccm</strong>、<strong>O₂ 设为 0.3 sccm</strong>，分别打开气路阀 <strong>A3</strong> 和 <strong>A2</strong>。</li>
+    <li><strong>起辉：</strong>将插板阀「位置」设为 <strong>22%</strong>，点「位置调整」。等<strong>「恒压控制」右侧读数超过 8 Pa</strong>，再开启溅射电源。在「工序系统」右侧找到上方的<strong>「射频电源 1」</strong>，确认 <strong>SP 为 75 W</strong>，点击「开启」。观察 A 室是否起辉，等待实际功率 <code>Pf</code> 稳定。</li>
     <li><strong>调工作压力：</strong>将插板阀位置调至约 <strong>38%</strong> 后微调。以「恒压控制」右侧读数达到 <strong>0.50 Pa</strong> 为准。压力偏高就增大开度，偏低就减小开度。每次修改后点「位置调整」。现场达到 0.50 Pa 时记录的开度为 38.9%。</li>
     <li><strong>沉积：</strong>在计时器点「复位」归零。在<strong>「挡板 A1」</strong>一行点「打开」，同时在计时器点「开启」，确认挡板已打开。计时 <strong>6 分钟</strong>，期间留意工作压力。</li>
-    <li><strong>结束与层间抽气：</strong>到时在挡板 A1 一行点「关闭」，在射频电源 1 面板点「停止」。将 Ar、O₂ 流量设为 0 并关闭气路阀 A3、A2，将基台旋转设为 0 并点「启动」。在「A 室压力调节」点<strong>「全开」</strong>，复抽约 <strong>10 分钟</strong>，确认复合计 A 低于 <strong>4 × 10<sup>−4</sup> Pa</strong> 再准备 ITO。</li>
+    <li><strong>结束与层间抽气：</strong>到时在挡板 A1 一行点「关闭」，在射频电源 1 面板点「停止」。将 Ar、O₂ 流量设为 0 并关闭气路阀 A3、A2，将旋转台设为 0 并点「启动」。在「A 室压力调节」点<strong>「全开」</strong>，复合计 A 低于 <strong>4 × 10<sup>−4</sup> Pa</strong> 后即可准备 ITO，通常约 <strong>10 分钟</strong>。</li>
   </ol>
   <p class="procedure-note"><strong>异常处理备忘：</strong>原笔记记载 <code>Pr</code> 非 0 或灭辉时停计时、关挡板、停射频，并提到逆序关停、抽气 10 分钟及续计。逆序关停的范围、复机后如何计时、ITO 是否适用，仍待确认。</p>
 </section>
@@ -53,29 +52,29 @@
 <section class="panel procedure-section" id="second-layer">
   <h2 class="panel-title">4. 溅射 ITO（200 nm）</h2>
   <ol>
-    <li><strong>启动旋转、通气：</strong>确认层间真空达标后，将 B 室基台旋转设为 <strong>2 转/分</strong>并点「启动」。将 <strong>Ar 设为 48.8 sccm</strong>，打开气路阀 <strong>A3</strong>。</li>
-    <li><strong>起辉：</strong>在「A 室压力调节」设置插板阀的起辉开度（见下方提示），点「位置调整」。压力达到本机的起辉条件后，打开左侧溅射电源的两个开关。在下方的<strong>「射频电源 2」</strong>面板确认 <strong>SP 为 50 W</strong>，点击「开启」。观察 A 室是否起辉，等待实际功率 <code>Pf</code> 稳定。</li>
+    <li><strong>启动旋转、通气：</strong>确认层间真空达标后，将<strong>B 室旋转台</strong>设为 <strong>2 转/分</strong>并点「启动」。将 <strong>Ar 设为 48.8 sccm</strong>，打开气路阀 <strong>A3</strong>。</li>
+    <li><strong>起辉：</strong>在「A 室压力调节」将插板阀「位置」设为 <strong>23%</strong>，点「位置调整」。与 i-ZnO 一样，等<strong>「恒压控制」右侧读数超过 8 Pa</strong>，再打开左侧溅射电源的两个开关。在下方的<strong>「射频电源 2」</strong>面板确认 <strong>SP 为 50 W</strong>，点击「开启」。观察 A 室是否起辉，等待实际功率 <code>Pf</code> 稳定。</li>
     <li><strong>调工作压力：</strong>将插板阀位置设为约 <strong>60%</strong> 并点「位置调整」，再按第一层的方式微调开度，使「恒压控制」右侧读数达到 <strong>0.30 Pa</strong>。现场达到 0.30 Pa 时记录的开度为 62.0%。</li>
     <li><strong>沉积：</strong>在计时器点「复位」归零。在<strong>「挡板 A3」</strong>一行点「打开」，同时在计时器点「开启」，确认挡板已打开。计时 <strong>20 分钟</strong>，期间留意工作压力。</li>
     <li><strong>结束：</strong>到时在挡板 A3 一行点「关闭」，在射频电源 2 面板点「停止」。将 Ar 流量设为 0 并关闭气路阀 A3，将基台旋转设为 0 并点「启动」。在「A 室压力调节」点<strong>「全关」</strong>，关闭左侧溅射电源的两个开关。</li>
   </ol>
-  <p class="procedure-note"><strong>ITO 起辉开度待核对。</strong>原操作笔记为 22%，纸质流程为 23%。开工前按本机确认的设定执行。</p>
 </section>
+
 <section class="panel procedure-section" id="unload">
   <h2 class="panel-title">5. 放气、取片与复抽</h2>
   <ol>
-    <li><strong>停泵并放气：</strong>确认电动插板阀 A 已全关，再点「分子泵 A」使其降速。确认设备允许放气后，点击「充气阀 A」。原笔记记录的放气转速读数为 <code>spd</code> <strong>15000</strong>。</li>
-    <li><strong>停前级：</strong>确认设备达到允许关闭前级的条件后，依次关闭分子泵前级阀 A、泵口阀 A、机械泵 A。原笔记记录的此阶段转速读数为 <code>spd</code> <strong>900</strong>。</li>
-    <li><strong>开腔取片：</strong>确认腔室已完成放气且设备允许开腔后，松开门上两个旋钮，取出样品盘，将样片放回样品盒。原笔记在充气约 <strong>20–30 秒</strong>时查看状态。</li>
+    <li><strong>停泵并放气：</strong>确认电动插板阀 A 已全关，再点「分子泵 A」使其降速。当 <code>spd</code> <strong>降至 15000</strong> 时，打开「充气阀 A」。</li>
+    <li><strong>停前级：</strong>分子泵继续降速，达到设备允许关闭前级的条件后，依次关闭分子泵前级阀 A、泵口阀 A、机械泵 A。</li>
+    <li><strong>开腔取片：</strong>从打开「充气阀 A」算起约 <strong>20–30 秒</strong>，确认腔室放气完成后，松开门上两个旋钮，取出样品盘，将样片放回样品盒。</li>
     <li><strong>合腔复抽：</strong>将样品盘装回并拧紧固定螺母，合好腔门，确认充气阀 A 已关闭。依次打开机械泵 A、泵口阀 A、预抽阀 A，重新抽气。</li>
   </ol>
-  <p class="procedure-note"><strong>操作提示：</strong>原笔记以插板阀图标全红提示关阀，仍需确认阀位确已全关。转速和经过时间供对照；允许放气、停前级、开腔的具体判断条件，以及关机前复抽的结束读数，仍待核对。</p>
+  <p class="procedure-note"><strong>停前级判据待核对。</strong>旧笔记在这一阶段记有 <code>spd</code> <strong>900</strong>，是否以该读数作为关前级阀的条件仍待确认。</p>
 </section>
 
 <section class="panel procedure-section" id="shutdown">
   <h2 class="panel-title">6. 关机</h2>
   <ol>
-    <li>复抽达到设备的关机条件后，依次关闭预抽阀 A、泵口阀 A、机械泵 A。</li>
+    <li>取片后合腔短时复抽，现场无固定抽气时长或结束读数。随后依次关闭预抽阀 A、泵口阀 A、机械泵 A。</li>
     <li>退出控制系统并关闭电脑，依次关闭功率源、总电源、空压机和循环水机。</li>
   </ol>
 </section>
