@@ -7,7 +7,6 @@
   <a href="#second-layer">ITO</a>
   <a href="#unload">取片</a>
   <a href="#shutdown">关机</a>
-  <a href="#panel-photos">面板照片</a>
 </nav>
 
 <section class="panel procedure-section" id="startup">
@@ -16,7 +15,7 @@
     <li>启动压缩机。上提红色按钮，按最右侧红色开机键，观察设备是否振动或屏幕是否显示「系统运行」。检查循环水机是否已开启。</li>
     <li>上扳总电源开关，再开启三个功率源，启动电脑。</li>
     <li>如果出现已确认的开机提示音，按本机开机流程处理：在「真空系统」关闭真空计 A、B、C 电源，再在「故障报警」点击「禁用声控报警灯」。其他报警先核对原因。</li>
-    <li>若 A 室处于真空，先按设备的放气与开腔条件操作。打开腔室后，放入装有样片的样品盘，旋紧固定螺母。合腔并关闭充气阀 A，准备预抽。</li>
+    <li>若 A 室处于真空，确认设备允许放气后，在「真空系统」打开「充气阀 A」。确认允许开腔后放入装有样片的样品盘，旋紧固定螺母。合腔并关闭充气阀 A，准备预抽。</li>
   </ol>
 </section>
 
@@ -32,19 +31,21 @@
   <h3>正式抽气（约 1.5 小时）</h3>
   <ol>
     <li>关闭预抽阀 A，依次打开分子泵前级阀 A、分子泵 A。观察 <code>spd</code> 开始上升，确认设备允许后打开电动插板阀 A，继续抽气。</li>
-    <li>在「真空系统」开启 A 室真空计电源，查看<strong>复合计 A</strong>。按现场流程，读数低于 <strong>4 × 10<sup>−4</sup> Pa</strong> 后再进入溅射准备；照片示例为 <strong>3.5 × 10<sup>−4</sup> Pa</strong>。</li>
+    <li>在「真空系统」点开<strong>复合计 A</strong>右侧的「真空计电源开关」。通入工艺气体之前，等复合计 A 低于 <strong>4 × 10<sup>−4</sup> Pa</strong> 再准备溅射。面板单位标为「帕」，例如 <strong>3.5E−4</strong> 表示 <strong>3.5 × 10<sup>−4</sup> Pa</strong>，已达到这一步的要求。</li>
   </ol>
-  <p class="procedure-note"><strong>区分读数：</strong>皮拉尼计 A 用于预抽切换和通入工艺气体后观察压力；复合计 A 用于确认通气前的背景真空。原工艺记录另记有 <strong>2 × 10<sup>−4</sup> Pa</strong>，作为工艺记录值保留。</p>
+  <p class="procedure-note">原工艺另有 <strong>2 × 10<sup>−4</sup> Pa</strong> 的背景真空记录。现场纸质流程以 <strong>低于 4 × 10<sup>−4</sup> Pa</strong> 作为开始准备溅射的条件。</p>
 </section>
 
 <section class="panel procedure-section" id="first-layer">
   <h2 class="panel-title">3. 溅射 i-ZnO（50 nm）</h2>
+  <p>两层都在「工序系统」的<strong>「A 室压力调节」</strong>操作插板阀。用上排<strong>「位置」</strong>输入开度（%），点击<strong>「位置调整」</strong>。工作压力读取下排<strong>「恒压控制」右侧</strong>的数值（Pa）。</p>
+  <p class="procedure-note"><strong>起辉压力判据待核对。</strong>纸质流程写「恒压控制 &gt; 8 Pa」，原操作笔记写「皮拉尼计 A 达到 8 Pa 或以上」。两层起辉前均按本机已确认的判据操作。</p>
   <ol>
     <li><strong>启动旋转、通气：</strong>在「工序系统」将 B 室基台旋转设为 <strong>2 转/分</strong>，点「启动」。将 <strong>Ar 设为 38.7 sccm</strong>、<strong>O₂ 设为 0.3 sccm</strong>，分别打开气路阀 <strong>A3</strong> 和 <strong>A2</strong>。</li>
-    <li><strong>起辉：</strong>在「A 室压力调节」将电动插板阀「位置」设为 <strong>22%</strong>，点「位置调整」。皮拉尼计 A 达到 <strong>8 Pa 或以上</strong>后，开启溅射电源及<strong>射频电源 1</strong>，其功率设定值（SP）为 <strong>75 W</strong>。观察 A 室是否起辉，等待功率稳定。</li>
-    <li><strong>调工作压力：</strong>将插板阀位置调至约 <strong>38%</strong> 后微调。以「恒压控制」右侧读数达到 <strong>0.50 Pa</strong> 为准，压力偏高就增大开度，偏低就减小开度；每次修改后点「位置调整」。照片中达到 0.50 Pa 时的开度是 38.9%。</li>
-    <li><strong>沉积：</strong>打开<strong>挡板 A1</strong>，确认挡板打开后开始计时 <strong>6 分钟</strong>，留意工作压力。</li>
-    <li><strong>结束与层间抽气：</strong>到时关闭挡板 A1、停止射频电源 1。将 Ar、O₂ 流量设为 0 并关闭气路阀 A3、A2，将基台旋转设为 0 并点「启动」。将电动插板阀 A 置于<strong>全开</strong>，复抽约 <strong>10 分钟</strong>，确认复合计 A 低于 <strong>4 × 10<sup>−4</sup> Pa</strong> 再准备 ITO。</li>
+    <li><strong>起辉：</strong>将插板阀「位置」设为 <strong>22%</strong>，点「位置调整」。压力达到本机的起辉条件后，开启溅射电源。在「工序系统」右侧找到上方的<strong>「射频电源 1」</strong>，确认 <strong>SP 为 75 W</strong>，点击「开启」。观察 A 室是否起辉，等待实际功率 <code>Pf</code> 稳定。</li>
+    <li><strong>调工作压力：</strong>将插板阀位置调至约 <strong>38%</strong> 后微调。以「恒压控制」右侧读数达到 <strong>0.50 Pa</strong> 为准。压力偏高就增大开度，偏低就减小开度。每次修改后点「位置调整」。现场达到 0.50 Pa 时记录的开度为 38.9%。</li>
+    <li><strong>沉积：</strong>在计时器点「复位」归零。在<strong>「挡板 A1」</strong>一行点「打开」，同时在计时器点「开启」，确认挡板已打开。计时 <strong>6 分钟</strong>，期间留意工作压力。</li>
+    <li><strong>结束与层间抽气：</strong>到时在挡板 A1 一行点「关闭」，在射频电源 1 面板点「停止」。将 Ar、O₂ 流量设为 0 并关闭气路阀 A3、A2，将基台旋转设为 0 并点「启动」。在「A 室压力调节」点<strong>「全开」</strong>，复抽约 <strong>10 分钟</strong>，确认复合计 A 低于 <strong>4 × 10<sup>−4</sup> Pa</strong> 再准备 ITO。</li>
   </ol>
   <p class="procedure-note"><strong>异常处理备忘：</strong>原笔记记载 <code>Pr</code> 非 0 或灭辉时停计时、关挡板、停射频，并提到逆序关停、抽气 10 分钟及续计。逆序关停的范围、复机后如何计时、ITO 是否适用，仍待确认。</p>
 </section>
@@ -53,14 +54,13 @@
   <h2 class="panel-title">4. 溅射 ITO（200 nm）</h2>
   <ol>
     <li><strong>启动旋转、通气：</strong>确认层间真空达标后，将 B 室基台旋转设为 <strong>2 转/分</strong>并点「启动」。将 <strong>Ar 设为 48.8 sccm</strong>，打开气路阀 <strong>A3</strong>。</li>
-    <li><strong>起辉：</strong>在「A 室压力调节」设置插板阀的起辉开度（见下方提示），点「位置调整」。皮拉尼计 A 达到 <strong>8 Pa 或以上</strong>后，打开左侧溅射电源的两个开关，开启<strong>射频电源 2</strong>，其功率设定值（SP）为 <strong>50 W</strong>。观察 A 室是否起辉，等待功率稳定。</li>
-    <li><strong>调工作压力：</strong>将插板阀位置设为约 <strong>60%</strong> 并点「位置调整」，再微调开度，使「恒压控制」右侧读数达到 <strong>0.30 Pa</strong>。照片中达到 0.30 Pa 时的开度是 62.0%。</li>
-    <li><strong>沉积：</strong>打开<strong>挡板 A3</strong>，确认挡板打开后开始计时 <strong>20 分钟</strong>。</li>
-    <li><strong>结束：</strong>到时关闭挡板 A3、停止射频电源 2。将 Ar 流量设为 0 并关闭气路阀 A3，将基台旋转设为 0 并点「启动」。将电动插板阀 A 置于<strong>全关</strong>，关闭左侧溅射电源的两个开关。</li>
+    <li><strong>起辉：</strong>在「A 室压力调节」设置插板阀的起辉开度（见下方提示），点「位置调整」。压力达到本机的起辉条件后，打开左侧溅射电源的两个开关。在下方的<strong>「射频电源 2」</strong>面板确认 <strong>SP 为 50 W</strong>，点击「开启」。观察 A 室是否起辉，等待实际功率 <code>Pf</code> 稳定。</li>
+    <li><strong>调工作压力：</strong>将插板阀位置设为约 <strong>60%</strong> 并点「位置调整」，再按第一层的方式微调开度，使「恒压控制」右侧读数达到 <strong>0.30 Pa</strong>。现场达到 0.30 Pa 时记录的开度为 62.0%。</li>
+    <li><strong>沉积：</strong>在计时器点「复位」归零。在<strong>「挡板 A3」</strong>一行点「打开」，同时在计时器点「开启」，确认挡板已打开。计时 <strong>20 分钟</strong>，期间留意工作压力。</li>
+    <li><strong>结束：</strong>到时在挡板 A3 一行点「关闭」，在射频电源 2 面板点「停止」。将 Ar 流量设为 0 并关闭气路阀 A3，将基台旋转设为 0 并点「启动」。在「A 室压力调节」点<strong>「全关」</strong>，关闭左侧溅射电源的两个开关。</li>
   </ol>
-  <p class="procedure-note"><strong>ITO 起辉开度待核对：</strong>原操作笔记为 22%，纸质流程为 23%。开工前按本机确认的设定执行。照片上的 Ar 50.4 sccm 是当时的面板读数，流程中的设定值为 48.8 sccm。</p>
+  <p class="procedure-note"><strong>ITO 起辉开度待核对。</strong>原操作笔记为 22%，纸质流程为 23%。开工前按本机确认的设定执行。</p>
 </section>
-
 <section class="panel procedure-section" id="unload">
   <h2 class="panel-title">5. 放气、取片与复抽</h2>
   <ol>
@@ -78,28 +78,4 @@
     <li>复抽达到设备的关机条件后，依次关闭预抽阀 A、泵口阀 A、机械泵 A。</li>
     <li>退出控制系统并关闭电脑，依次关闭功率源、总电源、空压机和循环水机。</li>
   </ol>
-</section>
-
-<section class="panel procedure-section" id="panel-photos">
-  <h2 class="panel-title">面板照片对照</h2>
-  <details class="procedure-photos">
-    <summary>查看 5 张设备面板照片</summary>
-    <div class="procedure-photo-grid">
-      {% for filename, caption in [
-        ('vacuum-gauge.jpg', '复合计 A：照片读数 3.5 × 10⁻⁴ Pa，单位标为「帕」。'),
-        ('valve-position.jpg', 'A 室压力调节：上排「位置」单位为 %，下排「恒压控制」单位为 Pa。'),
-        ('izno-working-pressure.jpg', 'i-ZnO 工作压力示例：右侧读数 0.50 Pa，插板阀开度 38.9%。'),
-        ('rf-power.jpg', '射频功率设定值 SP：上方射频电源 1 为 75 W，下方射频电源 2 为 50 W。'),
-        ('ito-working-pressure.jpg', 'ITO 工作压力示例：右侧读数 0.30 Pa、插板阀开度 62.0%，挡板 A3 打开。')
-      ] %}
-      {% set photo_url = url_for('static', filename='experiments/' ~ filename) %}
-      <figure>
-        <a href="{{ photo_url }}" target="_blank" rel="noopener" aria-label="查看原图：{{ caption }}">
-          <img src="{{ photo_url }}" alt="{{ caption }}" width="1280" height="1707" loading="lazy">
-        </a>
-        <figcaption>{{ caption }}</figcaption>
-      </figure>
-      {% endfor %}
-    </div>
-  </details>
 </section>

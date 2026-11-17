@@ -917,35 +917,6 @@ select:focus {
 
 .procedure-note strong { color: #92400e; }
 
-.procedure-photos > summary {
-  width: fit-content;
-  padding: 6px 0;
-  color: #0f766e;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.procedure-photo-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
-  gap: 16px;
-  margin-top: 10px;
-}
-
-.procedure-photo-grid figure { margin: 0; }
-
-.procedure-photo-grid img {
-  display: block;
-  width: 100%;
-  height: auto;
-  border-radius: 10px;
-}
-
-.procedure-photo-grid figcaption {
-  margin-top: 6px;
-  font-size: var(--text-body);
-}
-
 .flash-wrap { display: grid; gap: 10px; margin-bottom: 12px; }
 .flash {
   padding: 12px 14px;

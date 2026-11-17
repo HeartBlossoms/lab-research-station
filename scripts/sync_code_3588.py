@@ -40,8 +40,7 @@ def main() -> None:
         rel = path.relative_to(ROOT)
         if any(part in SKIP for part in rel.parts):
             continue
-        is_experiment_photo = rel.parts[:2] == ("static", "experiments") and path.suffix.lower() == ".jpg"
-        if path.suffix.lower() not in INCLUDE and path.name != ".gitkeep" and not is_experiment_photo:
+        if path.suffix.lower() not in INCLUDE and path.name not in {".gitkeep"}:
             continue
         files.append(rel)
 
