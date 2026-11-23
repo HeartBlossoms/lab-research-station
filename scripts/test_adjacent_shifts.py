@@ -1,3 +1,4 @@
+import re
 import sqlite3
 import unittest
 from contextlib import closing
@@ -48,6 +49,60 @@ class AdjacentShiftTests(unittest.TestCase):
             result = history_log.reset_to_default(conn)
             self.assertTrue(result["ok"], result)
             self.assertFalse(schedule_logic.has_pending_adjacency_conflict(conn))
+
+    def test_glass_swap_warns_then_allows_confirmed_consecutive_shifts(self):
+        with db_session() as conn:
+            current = schedule_logic.get_current_pending_shift(conn)
+            substitute = schedule_logic.name_to_id(conn)["刘渝凡"]
+        route = "/duty/swap?duty=glass"
+        warning = self.client.post(route, data={
+            "glass_shift_id": current["id"],
+            "leave_member_id": current["member1_id"],
+            "enter_member_id": substitute,
+        })
+        self.assertEqual(warning.status_code, 200)
+        html = warning.get_data(as_text=True)
+        self.assertIn("强制调班", html)
+        self.assertIn("崔颖璇：第 1 轮第 5 班、第 1 轮第 6 班", html)
+        token = re.search(r'name="confirm_glass_swap" value="([^"]+)"', html).group(1)
+
+        self.client.get(route)  # 取消链接回到表单，不写班表。
+        with db_session() as conn:
+            self.assertEqual(schedule_logic.get_current_pending_shift(conn), current)
+        approved = self.client.post(route, data={"confirm_glass_swap": token}, follow_redirects=True)
+        self.assertIn("已确认连续上岗", approved.get_data(as_text=True))
+        with db_session() as conn:
+            self.assertEqual(schedule_logic.get_current_pending_shift(conn)["member1_id"], substitute)
+            self.assertFalse(schedule_logic.has_pending_adjacency_conflict(conn))
+
+        for expected_shift in range(3, 7):
+            with db_session() as conn:
+                pending = schedule_logic.get_current_pending_shift(conn)
+                self.assertEqual(pending["shift_number"], expected_shift)
+            completed = self.client.post("/api/complete", json={"shift_id": pending["id"]})
+            self.assertEqual(completed.status_code, 200, completed.get_json())
+
+    def test_glass_confirmation_rejects_a_stale_shift(self):
+        with db_session() as conn:
+            current = schedule_logic.get_current_pending_shift(conn)
+            substitute = schedule_logic.name_to_id(conn)["韩旭"]
+        route = "/duty/swap?duty=glass"
+        warning = self.client.post(route, data={
+            "glass_shift_id": current["id"],
+            "leave_member_id": current["member2_id"],
+            "enter_member_id": substitute,
+        })
+        token = re.search(
+            r'name="confirm_glass_swap" value="([^"]+)"', warning.get_data(as_text=True)
+        ).group(1)
+
+        self.assertEqual(self.client.post("/api/complete", json={"shift_id": current["id"]}).status_code, 200)
+        with db_session() as conn:
+            next_shift = schedule_logic.get_current_pending_shift(conn)
+        refused = self.client.post(route, data={"confirm_glass_swap": token})
+        self.assertIn("当前班次已更新", refused.get_data(as_text=True))
+        with db_session() as conn:
+            self.assertEqual(schedule_logic.get_current_pending_shift(conn), next_shift)
 
     def test_both_completion_endpoints_reject_legacy_consecutive_assignments(self):
         with db_session(immediate=True) as conn:

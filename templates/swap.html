@@ -9,6 +9,21 @@
   <div class="flash flash-error">{{ error }}</div>
   {% endif %}
 
+  {% if confirmation %}
+  <form method="post" class="stack-form panel" action="{{ url_for('swap_page', duty='glass') }}">
+    <input type="hidden" name="duty" value="glass">
+    <input type="hidden" name="confirm_glass_swap" value="{{ confirmation }}">
+    <div class="flash flash-error" role="alert">
+      <strong>这次调班会导致以下人员连续上岗</strong>
+      <ul>
+        {% for detail in overlap_details %}<li>{{ detail }}</li>{% endfor %}
+      </ul>
+    </div>
+    <button type="submit" class="btn btn-primary btn-block">强制调班</button>
+    <a href="{{ url_for('swap_page', duty='glass') }}">取消</a>
+  </form>
+  {% endif %}
+
   {% if not current %}
   <p class="empty">当前没有进行中的{% if duty == 'magnet' %}洗磁子{% else %}洗玻璃{% endif %}班次，无法调班。</p>
   {% else %}
@@ -29,13 +44,15 @@
     <input type="hidden" name="duty" value="{{ duty }}">
     {% if duty == 'magnet' %}
     <input type="hidden" name="magnet_shift_id" value="{{ current.id }}">
+    {% else %}
+    <input type="hidden" name="glass_shift_id" value="{{ current.id }}">
     {% endif %}
     <label>
       <span>谁临时有事要调走</span>
       <select name="leave_member_id" required>
         <option value="">请选择</option>
         {% for o in leave_options %}
-        <option value="{{ o.member_id }}">{{ o.name }}</option>
+        <option value="{{ o.member_id }}"{% if o.member_id == selected_leave %} selected{% endif %}>{{ o.name }}</option>
         {% endfor %}
       </select>
     </label>
@@ -44,7 +61,7 @@
       <select name="enter_member_id" required>
         <option value="">请选择</option>
         {% for o in enter_options %}
-        <option value="{{ o.member_id }}">{{ o.name }}</option>
+        <option value="{{ o.member_id }}"{% if o.member_id == selected_enter %} selected{% endif %}>{{ o.name }}</option>
         {% endfor %}
       </select>
     </label>

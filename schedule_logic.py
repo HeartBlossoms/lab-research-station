@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import itertools
+import json
 import sqlite3
 from typing import Any
 
@@ -59,6 +60,8 @@ def validate_shift_sequence(
     shifts: list[tuple[int, int]],
     previous_last: tuple[int, int] | None = None,
     avoid_sets: list[frozenset[int]] | None = None,
+    *,
+    check_adjacency: bool = True,
 ) -> tuple[bool, str]:
     if len(shifts) != config.SHIFTS_PER_ROUND:
         return False, "班次数必须为 7"
@@ -71,9 +74,9 @@ def validate_shift_sequence(
             return False, f"第 {i + 1} 班含需分开的搭档"
         counts[a] = counts.get(a, 0) + 1
         counts[b] = counts.get(b, 0) + 1
-        if i > 0 and set(shifts[i - 1]) & {a, b}:
+        if check_adjacency and i > 0 and set(shifts[i - 1]) & {a, b}:
             return False, f"第 {i} 班与第 {i + 1} 班有人连续上岗"
-        if previous_last is not None and i == 0 and set(previous_last) & {a, b}:
+        if check_adjacency and previous_last is not None and i == 0 and set(previous_last) & {a, b}:
             return False, "与上一轮末班有人连续上岗"
 
     if sorted(counts.values()) != [config.SHIFTS_PER_MEMBER] * config.SHIFTS_PER_ROUND:
@@ -410,17 +413,43 @@ def get_current_pending_shift(conn: sqlite3.Connection) -> dict[str, Any] | None
 def has_pending_adjacency_conflict(conn: sqlite3.Connection) -> bool:
     rows = conn.execute(
         """
-        SELECT s.member1_id, s.member2_id, s.status
+        SELECT r.round_number, s.shift_number, s.member1_id, s.member2_id, s.status
         FROM shifts s JOIN rounds r ON r.id = s.round_id
         WHERE r.status IN ('published', 'completed')
         ORDER BY r.round_number, s.shift_number
         """
     ).fetchall()
+    approved = _approved_glass_overlaps(conn)
     return any(
         "pending" in (before["status"], after["status"])
-        and {before["member1_id"], before["member2_id"]} & {after["member1_id"], after["member2_id"]}
+        and _shared_members(before, after)
+        and _overlap_key(before, after) not in approved
         for before, after in zip(rows, rows[1:])
     )
+
+
+def _shared_members(before, after) -> set[int]:
+    return {before["member1_id"], before["member2_id"]} & {after["member1_id"], after["member2_id"]}
+
+
+def _overlap_key(before, after) -> str:
+    """用轮次、班次和成员表示已确认的交接；恢复快照会改变数据库行 ID。"""
+    parts = []
+    for shift in (before, after):
+        a, b = sorted((shift["member1_id"], shift["member2_id"]))
+        parts.append(f"{shift['round_number']}:{shift['shift_number']}:{a}:{b}")
+    return "|".join(parts)
+
+
+def _approved_glass_overlaps(conn: sqlite3.Connection) -> set[str]:
+    actions = conn.execute(
+        "SELECT payload FROM action_log WHERE action_type = 'swap' AND undone = 0"
+    )
+    return {
+        key
+        for action in actions
+        for key in json.loads(action["payload"]).get("approved_overlaps", [])
+    }
 
 
 def get_adjacent_shifts(conn: sqlite3.Connection, current: dict[str, Any] | None) -> dict[str, Any]:
@@ -565,8 +594,11 @@ def complete_current_shift(
         }
 
     previous = get_adjacent_shifts(conn, current)["previous"]
-    current_members = {row["member1_id"], row["member2_id"]}
-    if previous and current_members.intersection((previous["member1_id"], previous["member2_id"])):
+    if (
+        previous
+        and _shared_members(previous, current)
+        and _overlap_key(previous, current) not in _approved_glass_overlaps(conn)
+    ):
         return {"ok": False, "error": "当前班与上一班有人重复，请先调班", "code": "consecutive_shift"}
 
     confirmer = actor_id
@@ -654,6 +686,7 @@ def apply_person_swap(
     *,
     require_current_shift: bool = True,
     record: bool = True,
+    confirmed_plan: list[str] | None = None,
 ) -> dict[str, Any]:
     """单人调班：两人互换，各自原搭档继续留在原班。默认只调最近（当前）班。"""
     if leave_member_id == enter_member_id:
@@ -701,28 +734,52 @@ def apply_person_swap(
     except ValueError as exc:
         return {"ok": False, "error": str(exc)}
 
-    ok, reason = validate_shift_sequence(sequence, None, avoid_pair_sets(conn))
+    ok, reason = validate_shift_sequence(sequence, avoid_sets=avoid_pair_sets(conn), check_adjacency=False)
     if not ok:
         return {"ok": False, "error": f"调班后冲突：{reason}，当前班继续待办"}
 
-    # 跨轮：若动到第 1 班且本轮第 1 班仍 pending，检查与上一轮末班
-    if sa["shift_number"] == 1 or sb["shift_number"] == 1:
+    round_number = current["round_number"]
+    proposed = [
+        dict(shift, round_number=round_number, member1_id=a, member2_id=b)
+        for shift, (a, b) in zip(all_shifts, sequence)
+    ]
+    if 0 in (ia, ib):
         prev_round = conn.execute(
             """
-            SELECT s.member1_id, s.member2_id
+            SELECT s.*, r.round_number
             FROM rounds r
             JOIN shifts s ON s.round_id = r.id AND s.shift_number = ?
-            WHERE r.round_number = (SELECT round_number - 1 FROM rounds WHERE id = ?)
+            WHERE r.round_number < ? AND r.status IN ('published', 'completed')
+            ORDER BY r.round_number DESC
+            LIMIT 1
             """,
-            (config.SHIFTS_PER_ROUND, round_id),
+            (config.SHIFTS_PER_ROUND, round_number),
         ).fetchone()
-        if prev_round and set((prev_round["member1_id"], prev_round["member2_id"])) & set(
-            sequence[0]
-        ):
-            return {
-                "ok": False,
-                "error": "调班后与上一轮末班有人连续上岗，当前班继续待办",
-            }
+        if prev_round:
+            proposed.insert(0, dict(prev_round))
+
+    names = member_map(conn)
+    changed_ids = {sa["id"], sb["id"]}
+    overlaps = []
+    overlap_details = []
+    for before, after in zip(proposed, proposed[1:]):
+        if not changed_ids.intersection((before["id"], after["id"])):
+            continue
+        shared = _shared_members(before, after)
+        if len(shared) > 1:
+            return {"ok": False, "error": "调班后相邻两班的两位成员都相同，请更换人选"}
+        if shared:
+            overlaps.append(_overlap_key(before, after))
+            person = names[next(iter(shared))]["name"]
+            overlap_details.append(
+                f"{person}：第 {before['round_number']} 轮第 {before['shift_number']} 班、"
+                f"第 {after['round_number']} 轮第 {after['shift_number']} 班"
+            )
+    plan = [f"{sa['id']}:{sb['id']}:{before_a}:{before_b}", *overlaps]
+    if confirmed_plan is not None and (not overlaps or plan != confirmed_plan or not record):
+        return {"ok": False, "error": "班表已更新，请重新选择人员并确认调班"}
+    if overlaps and confirmed_plan is None:
+        return {"ok": False, "confirm_plan": plan, "overlap_details": overlap_details}
 
     conn.execute(
         """
@@ -739,13 +796,13 @@ def apply_person_swap(
         (sequence[ib][0], sequence[ib][1], round_id, sb["shift_number"]),
     )
 
-    names = member_map(conn)
     leave_name = names[leave_member_id]["name"]
     enter_name = names[enter_member_id]["name"]
     before_a_label = pair_label(conn, before_a[0], before_a[1])
     before_b_label = pair_label(conn, before_b[0], before_b[1])
     after_a_label = pair_label(conn, sequence[ia][0], sequence[ia][1])
     after_b_label = pair_label(conn, sequence[ib][0], sequence[ib][1])
+    approval_note = "，已确认连续上岗" if overlaps else ""
 
     if record:
         conn.execute(
@@ -763,14 +820,14 @@ def apply_person_swap(
                 before_b_label,
                 after_a_label,
                 after_b_label,
-                f"{leave_name} ↔ {enter_name}（单人调班，搭档继续）",
+                f"{leave_name} ↔ {enter_name}（单人调班，搭档继续{approval_note}）",
                 utc_now(),
             ),
         )
         history_log.log_action(
             conn,
             "swap",
-            f"调班：{leave_name} ↔ {enter_name}（搭档继续）",
+            f"调班：{leave_name} ↔ {enter_name}（搭档继续{approval_note}）",
             {
                 "round_id": round_id,
                 "shift_a_number": sa["shift_number"],
@@ -782,6 +839,7 @@ def apply_person_swap(
                 "leave_name": leave_name,
                 "enter_name": enter_name,
                 "refreshed_future": True,
+                "approved_overlaps": overlaps,
             },
         )
 
@@ -797,7 +855,7 @@ def apply_person_swap(
     return {
         "ok": True,
         "message": (
-            f"调班已生效：{leave_name} 与 {enter_name} 对调（搭档继续）。"
+            f"调班已生效：{leave_name} 与 {enter_name} 对调（搭档继续{approval_note}）。"
             f"现为 {after_a_label}{suffix}"
         ),
         "after_a": after_a_label,

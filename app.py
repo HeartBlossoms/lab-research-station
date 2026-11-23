@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from flask import Flask, abort, flash, jsonify, redirect, render_template, request, url_for
+from itsdangerous import BadSignature, URLSafeSerializer
 
 import config
 import history_log
@@ -46,6 +47,7 @@ def create_app() -> Flask:
 
     app = Flask(__name__)
     app.secret_key = config.SECRET_KEY
+    glass_swap_confirmation = URLSafeSerializer(app.secret_key, salt="glass-swap-confirmation")
 
     @app.route("/login", methods=["GET", "POST"])
     @app.route("/logout", methods=["GET", "POST"])
@@ -247,6 +249,9 @@ def create_app() -> Flask:
     @app.route("/duty/swap", methods=["GET", "POST"])
     def swap_page():
         error = None
+        confirmation = None
+        overlap_details = []
+        leave_id = enter_id = None
         duty = _duty_mode()
         if request.method == "POST":
             posted = (request.form.get("duty") or "").strip().lower()
@@ -290,16 +295,37 @@ def create_app() -> Flask:
                 ]
                 if request.method == "POST" and current:
                     try:
-                        leave_id = int(request.form.get("leave_member_id") or 0)
-                        enter_id = int(request.form.get("enter_member_id") or 0)
-                    except ValueError:
+                        token = request.form.get("confirm_glass_swap")
+                        if token:
+                            leave_id, enter_id, expected_shift_id, confirmed_plan = (
+                                glass_swap_confirmation.loads(token)
+                            )
+                        else:
+                            leave_id = int(request.form.get("leave_member_id") or 0)
+                            enter_id = int(request.form.get("enter_member_id") or 0)
+                            expected_shift_id = int(request.form.get("glass_shift_id") or current["id"])
+                            confirmed_plan = None
+                    except BadSignature:
+                        error = "这次调班确认已失效，请重新选择人员"
+                    except (TypeError, ValueError):
                         error = "请选择有效的人员"
                     else:
-                        result = logic.apply_person_swap(conn, leave_id, enter_id)
-                        if result.get("ok"):
-                            flash(result["message"], "ok")
-                            return redirect(url_for("swap_page", duty="glass"))
-                        error = result.get("error") or "调班失败"
+                        if expected_shift_id != current["id"]:
+                            error = "当前班次已更新，请重新选择人员并确认调班"
+                        else:
+                            result = logic.apply_person_swap(
+                                conn, leave_id, enter_id, confirmed_plan=confirmed_plan
+                            )
+                            if result.get("ok"):
+                                flash(result["message"], "ok")
+                                return redirect(url_for("swap_page", duty="glass"))
+                            if result.get("confirm_plan"):
+                                confirmation = glass_swap_confirmation.dumps(
+                                    (leave_id, enter_id, expected_shift_id, result["confirm_plan"])
+                                )
+                                overlap_details = result["overlap_details"]
+                            else:
+                                error = result.get("error") or "调班失败"
                 round_number = current["round_number"] if current else None
         return render_template(
             "swap.html",
@@ -308,6 +334,10 @@ def create_app() -> Flask:
             enter_options=form_opts["enter_options"],
             recent=recent,
             error=error,
+            confirmation=confirmation,
+            overlap_details=overlap_details,
+            selected_leave=leave_id,
+            selected_enter=enter_id,
             round_number=round_number,
             duty=duty,
         )
