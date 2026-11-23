@@ -9,7 +9,8 @@ from db import utc_now
 
 
 def ensure_history_tables(conn: sqlite3.Connection) -> None:
-    conn.executescript(
+    # executescript 会隐式提交，导致调用方的 BEGIN IMMEDIATE 提前结束。
+    conn.execute(
         """
         CREATE TABLE IF NOT EXISTS action_log (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -19,7 +20,10 @@ def ensure_history_tables(conn: sqlite3.Connection) -> None:
             created_at TEXT NOT NULL,
             undone INTEGER NOT NULL DEFAULT 0
         );
-
+        """
+    )
+    conn.execute(
+        """
         CREATE TABLE IF NOT EXISTS schedule_snapshots (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL UNIQUE,
@@ -340,6 +344,8 @@ def _refresh_round_statuses(conn: sqlite3.Connection) -> None:
 
 def reset_to_default(conn: sqlite3.Connection) -> dict[str, Any]:
     """恢复默认排班，但保留已经洗过的班次事实；只重置后面未洗的班。"""
+    import schedule_logic
+
     ensure_history_tables(conn)
     snap = load_named_snapshot(conn, "default")
     if not snap:
@@ -347,6 +353,7 @@ def reset_to_default(conn: sqlite3.Connection) -> dict[str, Any]:
 
     before = dump_schedule(conn)
     completed_facts = _collect_completed_facts(conn)
+    conn.execute("SAVEPOINT reset_glass_schedule")
     restore_schedule(conn, snap)
 
     kept = 0
@@ -380,11 +387,34 @@ def reset_to_default(conn: sqlite3.Connection) -> dict[str, Any]:
     # 未洗班次按默认表，并清掉「仅影响未洗班」的临时调班记录会随 restore 还原。
     _refresh_round_statuses(conn)
 
-    summary = (
-        f"一键恢复默认排班表（已保留 {kept} 个已洗班次，仅重置后面未洗班次）"
-        if kept
-        else "一键恢复默认排班表"
-    )
+    refreshed_rounds: list[int] = []
+    kept_current_round = False
+    if schedule_logic.has_pending_adjacency_conflict(conn):
+        # 默认班表与实际完成的搭档冲突时，保留有完成记录的轮次，
+        # 从该轮末班往后重新生成尚未开始的轮次。
+        conn.execute("ROLLBACK TO reset_glass_schedule")
+        last_completed_round = max((number for number, _ in completed_facts), default=0)
+        try:
+            if last_completed_round:
+                result = schedule_logic.regenerate_future_rounds(
+                    conn, from_round=last_completed_round + 1
+                )
+                refreshed_rounds = result["rounds"]
+                kept_current_round = not schedule_logic.has_pending_adjacency_conflict(conn)
+        except ValueError:
+            kept_current_round = False
+        if not kept_current_round:
+            conn.execute("ROLLBACK TO reset_glass_schedule")
+            conn.execute("RELEASE reset_glass_schedule")
+            return {"ok": False, "error": "恢复会造成相邻班次有人连续上岗，已保留原班表"}
+    conn.execute("RELEASE reset_glass_schedule")
+
+    if kept_current_round:
+        summary = f"已保留已开始轮次的排班，重新生成 {len(refreshed_rounds)} 个后续轮次"
+    elif kept:
+        summary = f"一键恢复默认排班表（已保留 {kept} 个已洗班次，仅重置后面未洗班次）"
+    else:
+        summary = "一键恢复默认排班表"
     log_action(
         conn,
         "reset",

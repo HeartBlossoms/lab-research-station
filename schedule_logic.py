@@ -172,27 +172,13 @@ def generate_schedule_with_previous(
                 best_order = list(order)
 
     if best is None:
-        for order in itertools.permutations(ids):
-            shifts = build_shifts_from_order(list(order))
-            ok, _ = validate_shift_sequence(shifts, None, avoid_sets)
-            if not ok:
-                continue
-            score = preference_score(shifts, prefs)
-            if score > best_score:
-                best_score = score
-                best = shifts
-                best_order = list(order)
-                valid += 1
-        if best is None:
-            raise ValueError("无法生成满足规则的班表（含需分开的搭档约束）")
+        raise ValueError("无法生成满足相邻班次和搭档规则的班表")
 
     return best, {
         "score": best_score,
         "valid": valid,
         "order_ids": best_order,
         "previous_last": previous_last,
-        "cross_round_relaxed": previous_last is not None
-        and not validate_shift_sequence(best, previous_last, avoid_sets)[0],
     }
 
 
@@ -421,6 +407,22 @@ def get_current_pending_shift(conn: sqlite3.Connection) -> dict[str, Any] | None
     return dict(row) if row else None
 
 
+def has_pending_adjacency_conflict(conn: sqlite3.Connection) -> bool:
+    rows = conn.execute(
+        """
+        SELECT s.member1_id, s.member2_id, s.status
+        FROM shifts s JOIN rounds r ON r.id = s.round_id
+        WHERE r.status IN ('published', 'completed')
+        ORDER BY r.round_number, s.shift_number
+        """
+    ).fetchall()
+    return any(
+        "pending" in (before["status"], after["status"])
+        and {before["member1_id"], before["member2_id"]} & {after["member1_id"], after["member2_id"]}
+        for before, after in zip(rows, rows[1:])
+    )
+
+
 def get_adjacent_shifts(conn: sqlite3.Connection, current: dict[str, Any] | None) -> dict[str, Any]:
     result: dict[str, Any] = {"previous": None, "next": None, "waiting_next_round": False}
     if not current:
@@ -561,6 +563,11 @@ def complete_current_shift(
             "error": "班表已更新，请刷新后再确认当前班",
             "code": "stale",
         }
+
+    previous = get_adjacent_shifts(conn, current)["previous"]
+    current_members = {row["member1_id"], row["member2_id"]}
+    if previous and current_members.intersection((previous["member1_id"], previous["member2_id"])):
+        return {"ok": False, "error": "当前班与上一班有人重复，请先调班", "code": "consecutive_shift"}
 
     confirmer = actor_id
     if confirmer is None:

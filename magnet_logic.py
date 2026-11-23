@@ -211,6 +211,11 @@ def complete_magnet_shift(
             }
         return {"ok": False, "error": "不是当前待洗磁子班次，请刷新页面"}
 
+    previous = get_adjacent_magnet(conn, current)["previous"]
+    current_members = {current["member1_id"], current["member2_id"]}
+    if previous and current_members.intersection((previous["member1_id"], previous["member2_id"])):
+        return {"ok": False, "error": "当前洗磁子班与上一班有人重复，请先调班", "code": "consecutive_shift"}
+
     now = utc_now()
     conn.execute(
         """
