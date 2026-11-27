@@ -408,17 +408,8 @@ def create_app() -> Flask:
             shift_id_int = int(shift_id) if shift_id not in (None, "") else None
         except (TypeError, ValueError):
             return jsonify({"ok": False, "error": "班次无效"}), 400
-        actual = payload.get("actual_member_ids")
-        actual_members = None
-        if actual is not None:
-            if shift_id_int is None or not isinstance(actual, list) or len(actual) != 2:
-                return jsonify({"ok": False, "error": "请选择当前班次的两位实际完成人员"}), 400
-            try:
-                actual_members = (int(actual[0]), int(actual[1]))
-            except (TypeError, ValueError):
-                return jsonify({"ok": False, "error": "实际完成人员无效"}), 400
         with db_session(immediate=True) as conn:
-            result = magnet.complete_magnet_shift(conn, shift_id_int, actual_members)
+            result = magnet.complete_magnet_shift(conn, shift_id_int)
         status = 200 if result.get("ok") else 400
         return jsonify(result), status
 
