@@ -258,13 +258,22 @@
 
     var dialog = qs("#magnet-confirm-dialog");
     if (dialog && typeof dialog.showModal === "function") {
+      dialog.returnValue = "";
       dialog.showModal();
       dialog.addEventListener(
         "close",
         async function onClose() {
           dialog.removeEventListener("close", onClose);
           if (dialog.returnValue !== "confirm") return;
-          await doMagnetComplete(btn);
+          var actual = [
+            Number(dialog.querySelector("[name=magnet-member1]").value),
+            Number(dialog.querySelector("[name=magnet-member2]").value),
+          ];
+          if (actual[0] === actual[1]) {
+            alert("请选择两位不同的实际完成人员");
+            return;
+          }
+          await doMagnetComplete(btn, actual);
         },
         { once: true }
       );
@@ -275,7 +284,7 @@
     await doMagnetComplete(btn);
   }
 
-  async function doMagnetComplete(btn) {
+  async function doMagnetComplete(btn, actualMembers) {
     btn.disabled = true;
     btn.textContent = "提交中…";
     try {
@@ -287,7 +296,10 @@
           "Content-Type": "application/json",
         },
         credentials: "same-origin",
-        body: JSON.stringify({ shift_id: shiftId ? Number(shiftId) : null }),
+        body: JSON.stringify({
+          shift_id: shiftId ? Number(shiftId) : null,
+          actual_member_ids: actualMembers,
+        }),
       });
       var data = await res.json();
       if (!data.ok) {

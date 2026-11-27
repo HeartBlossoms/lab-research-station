@@ -1,6 +1,7 @@
 import re
 import sqlite3
 import unittest
+from collections import Counter
 from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -130,6 +131,45 @@ class AdjacentShiftTests(unittest.TestCase):
         with db_session() as conn:
             self.assertEqual(schedule_logic.get_current_pending_shift(conn)["id"], glass["id"])
             self.assertEqual(magnet_logic.get_current_magnet_shift(conn)["id"], magnet["id"])
+
+    def test_magnet_completion_records_actual_pair_and_undo_restores_schedule(self):
+        with db_session(immediate=True) as conn:
+            people = schedule_logic.name_to_id(conn)
+            changed = magnet_logic.apply_magnet_person_swap(conn, people["卢新福"], people["韩旭"])
+            self.assertTrue(changed["ok"], changed)
+            self.assertTrue(magnet_logic.complete_magnet_shift(conn)["ok"])
+            current = magnet_logic.get_current_magnet_shift(conn)
+            self.assertEqual(current["shift_number"], 2)
+            self.assertSetEqual({current["member1_name"], current["member2_name"]}, {"吴劲锐", "崔颖璇"})
+            before = magnet_logic.list_magnet_shifts(conn)
+
+        actual = [people["吴劲锐"], people["韩旭"]]
+        page = self.client.get("/duty?duty=magnet")
+        self.assertIn('name="magnet-member2"', page.get_data(as_text=True))
+        for invalid in ([actual[0], actual[0]], [actual[0], 999]):
+            response = self.client.post("/api/magnet/complete", json={
+                "shift_id": current["id"], "actual_member_ids": invalid,
+            })
+            self.assertEqual(response.status_code, 400)
+
+        data = {"shift_id": current["id"], "actual_member_ids": actual}
+        response = self.client.post("/api/magnet/complete", json=data)
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertTrue(self.client.post("/api/magnet/complete", json=data).get_json()["already_done"])
+        with db_session() as conn:
+            shifts = magnet_logic.list_magnet_shifts(conn)
+            self.assertEqual(shifts[0], before[0])
+            self.assertEqual(shifts[1]["status"], "completed")
+            pairs = [{s["member1_id"], s["member2_id"]} for s in shifts]
+            self.assertEqual(pairs[1], set(actual))
+            self.assertEqual(Counter(member for pair in pairs for member in pair), {m: 2 for m in people.values()})
+            self.assertTrue(all(not (a & b) for a, b in zip(pairs[1:], pairs[2:])))
+            self.assertIn("吴劲锐 · 韩旭", magnet_logic.latest_magnet_undoable(conn)["summary"])
+
+        response = self.client.post("/api/magnet/undo", json={"admin_password": config.ADMIN_PASSWORD})
+        self.assertEqual(response.status_code, 200, response.get_json())
+        with db_session() as conn:
+            self.assertEqual(magnet_logic.list_magnet_shifts(conn), before)
 
     def test_history_table_check_preserves_the_write_lock(self):
         with db_session(immediate=True) as conn, closing(sqlite3.connect(config.DATABASE_PATH, timeout=0)) as other:

@@ -234,9 +234,27 @@
 </dialog>
 
 <dialog id="magnet-confirm-dialog" class="dialog">
-  <form method="dialog" class="dialog-body">
+  <form method="dialog" class="dialog-body stack-form">
     <h3>确认完成本次洗磁子？</h3>
-    <p class="muted">将标记当前洗磁子班次为已完成，并切到下一班。</p>
+    {% if magnet_current %}
+    <p class="muted">已预选当班人员。如果实际洗的人不同，请在这里修改。</p>
+    <label>
+      <span>实际完成人员 1</span>
+      <select name="magnet-member1">
+        {% for member in magnet_board %}
+        <option value="{{ member.id }}"{% if member.id == magnet_current.member1_id %} selected{% endif %}>{{ member.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      <span>实际完成人员 2</span>
+      <select name="magnet-member2">
+        {% for member in magnet_board %}
+        <option value="{{ member.id }}"{% if member.id == magnet_current.member2_id %} selected{% endif %}>{{ member.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    {% endif %}
     <div class="dialog-actions">
       <button value="cancel" class="btn btn-ghost">取消</button>
       <button value="confirm" class="btn btn-primary btn-magnet">确认完成</button>
