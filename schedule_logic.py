@@ -1,6 +1,7 @@
 """排班生成、完成班次、单人调班。"""
 from __future__ import annotations
 
+from collections import Counter
 import itertools
 import json
 import sqlite3
@@ -679,6 +680,256 @@ def find_member_pending_shift(
     ).fetchone()
 
 
+def _replace_person_in_pair(pair: tuple[int, int], old: int, new: int) -> tuple[int, int]:
+    a, b = pair
+    if a == old:
+        return (new, b)
+    if b == old:
+        return (a, new)
+    raise ValueError("成员不在该班")
+
+
+def _evaluate_glass_sequence(
+    all_shifts: list[sqlite3.Row],
+    round_number: int,
+    prev_round_last: dict[str, Any] | None,
+    sequence: list[tuple[int, int]],
+    avoid_sets: list[frozenset[int]],
+    names: dict[int, sqlite3.Row],
+) -> tuple[int, list[str], list[str]] | None:
+    ok, _ = validate_shift_sequence(sequence, avoid_sets=None, check_adjacency=False)
+    if not ok:
+        return None
+
+    changed_ids = {
+        shift["id"]
+        for shift, pair in zip(all_shifts, sequence)
+        if set((shift["member1_id"], shift["member2_id"])) != set(pair)
+    }
+    proposed = [
+        dict(shift, round_number=round_number, member1_id=a, member2_id=b)
+        for shift, (a, b) in zip(all_shifts, sequence)
+    ]
+    if prev_round_last is not None and all_shifts[0]["id"] in changed_ids:
+        proposed.insert(0, prev_round_last)
+
+    overlaps: list[str] = []
+    overlap_details: list[str] = []
+    for before, after in zip(proposed, proposed[1:]):
+        if not changed_ids.intersection((before["id"], after["id"])):
+            continue
+        shared = _shared_members(before, after)
+        if len(shared) > 1:
+            return None
+        if shared:
+            overlaps.append(_overlap_key(before, after))
+            person = names[next(iter(shared))]["name"]
+            overlap_details.append(
+                f"{person}：第 {before['round_number']} 轮第 {before['shift_number']} 班、"
+                f"第 {after['round_number']} 轮第 {after['shift_number']} 班"
+            )
+
+    avoid_lookup = set(avoid_sets)
+    avoid_count = sum(
+        1
+        for shift, pair in zip(all_shifts, sequence)
+        if shift["status"] == "pending" and frozenset(pair) in avoid_lookup
+    )
+    return avoid_count, overlaps, overlap_details
+
+
+def _search_glass_repair(
+    all_shifts: list[sqlite3.Row],
+    round_number: int,
+    prev_round_last: dict[str, Any] | None,
+    ia: int,
+    new_current: tuple[int, int],
+    later: list[int],
+    leave_id: int,
+    enter_id: int,
+    avoid_sets: list[frozenset[int]],
+    names: dict[int, sqlite3.Row],
+    *,
+    strict_avoid: bool,
+) -> tuple[list[tuple[int, int]], list[str], list[str]] | None:
+    avoid_lookup = set(avoid_sets)
+    if strict_avoid and frozenset(new_current) in avoid_lookup:
+        return None
+
+    orig_pairs = [(s["member1_id"], s["member2_id"]) for s in all_shifts]
+    pool: Counter[int] = Counter()
+    orig_later_pairs: Counter[frozenset[int]] = Counter()
+    for idx in later:
+        a, b = orig_pairs[idx]
+        pool[a] += 1
+        pool[b] += 1
+        orig_later_pairs[frozenset((a, b))] += 1
+
+    if pool[enter_id] <= 0:
+        return None
+    pool[enter_id] -= 1
+    if pool[enter_id] == 0:
+        del pool[enter_id]
+    pool[leave_id] += 1
+
+    later_set = set(later)
+    work = orig_pairs.copy()
+    work[ia] = new_current
+    prev_last_set = (
+        frozenset((prev_round_last["member1_id"], prev_round_last["member2_id"]))
+        if prev_round_last is not None
+        else None
+    )
+
+    best_score: tuple[int, int, int, int] | None = None
+    best_result: tuple[list[tuple[int, int]], list[str], list[str]] | None = None
+
+    def backtrack(pos: int, avoid_so_far: int, preserved: int, changed: int) -> None:
+        nonlocal best_score, best_result
+        rem = len(later) - pos
+        if rem == 0:
+            evaluated = _evaluate_glass_sequence(
+                all_shifts, round_number, prev_round_last, work, avoid_sets, names
+            )
+            if evaluated is None:
+                return
+            avoid_count, overlaps, overlap_details = evaluated
+            if strict_avoid and avoid_count > 0:
+                return
+            score = (avoid_count, len(overlaps), -preserved, changed)
+            if best_score is None or score < best_score:
+                best_score = score
+                best_result = (work.copy(), overlaps, overlap_details)
+            return
+
+        if max(pool.values(), default=0) > rem:
+            return
+        if best_score is not None and avoid_so_far > best_score[0]:
+            return
+
+        idx = later[pos]
+        left_set = (
+            frozenset(work[idx - 1])
+            if idx > 0
+            else prev_last_set
+        )
+        right_set = (
+            frozenset(work[idx + 1])
+            if idx + 1 < len(work) and (idx + 1) not in later_set
+            else None
+        )
+        orig_here = frozenset(orig_pairs[idx])
+        available = sorted(m for m, c in pool.items() if c > 0)
+
+        for i_u in range(len(available)):
+            u = available[i_u]
+            for i_v in range(i_u + 1, len(available)):
+                v = available[i_v]
+                fpair = frozenset((u, v))
+                is_avoid = fpair in avoid_lookup
+                if strict_avoid and is_avoid:
+                    continue
+                if left_set is not None and len(fpair & left_set) > 1:
+                    continue
+                if right_set is not None and len(fpair & right_set) > 1:
+                    continue
+
+                next_avoid = avoid_so_far + (1 if is_avoid else 0)
+                if best_score is not None and next_avoid > best_score[0]:
+                    continue
+
+                pool[u] -= 1
+                pool[v] -= 1
+                was_orig = orig_later_pairs[fpair] > 0
+                if was_orig:
+                    orig_later_pairs[fpair] -= 1
+                work[idx] = orig_pairs[idx] if fpair == orig_here else (u, v)
+
+                backtrack(
+                    pos + 1,
+                    next_avoid,
+                    preserved + (1 if was_orig else 0),
+                    changed + (0 if fpair == orig_here else 1),
+                )
+
+                if was_orig:
+                    orig_later_pairs[fpair] += 1
+                pool[u] += 1
+                pool[v] += 1
+
+    base_avoid = 1 if frozenset(new_current) in avoid_lookup else 0
+    backtrack(0, base_avoid, 0, 0)
+    return best_result
+
+
+def _plan_glass_swap(
+    all_shifts: list[sqlite3.Row],
+    round_number: int,
+    prev_round_last: dict[str, Any] | None,
+    ia: int,
+    leave_id: int,
+    enter_id: int,
+    avoid_sets: list[frozenset[int]],
+    names: dict[int, sqlite3.Row],
+) -> tuple[list[tuple[int, int]], int, list[str], list[str]] | None:
+    pairs = [(s["member1_id"], s["member2_id"]) for s in all_shifts]
+    statuses = [s["status"] for s in all_shifts]
+    new_current = _replace_person_in_pair(pairs[ia], leave_id, enter_id)
+    later = [i for i in range(len(all_shifts)) if i != ia and statuses[i] == "pending"]
+    enter_targets = [i for i in later if enter_id in pairs[i]]
+    if not enter_targets:
+        return None
+
+    def best_direct(strict_avoid: bool):
+        best = None
+        for ib in enter_targets:
+            if leave_id in pairs[ib]:
+                continue
+            seq = pairs.copy()
+            seq[ia] = new_current
+            seq[ib] = _replace_person_in_pair(pairs[ib], enter_id, leave_id)
+            evaluated = _evaluate_glass_sequence(
+                all_shifts, round_number, prev_round_last, seq, avoid_sets, names
+            )
+            if evaluated is None:
+                continue
+            avoid_count, overlaps, overlap_details = evaluated
+            if strict_avoid and avoid_count > 0:
+                continue
+            score = (avoid_count, len(overlaps), ib)
+            if best is None or score < best[0]:
+                best = (score, seq, ib, overlaps, overlap_details)
+        return best
+
+    # 1. 优先直接单人对调（保持其他原搭档且避开需分开的搭档）
+    direct = best_direct(strict_avoid=True)
+    if direct is not None:
+        return direct[1], direct[2], direct[3], direct[4]
+
+    # 2. 尝试重配后续待洗班搭档（尽量保留原搭档，且避开需分开的搭档）
+    repaired = _search_glass_repair(
+        all_shifts, round_number, prev_round_last, ia, new_current,
+        later, leave_id, enter_id, avoid_sets, names, strict_avoid=True,
+    )
+    if repaired is not None:
+        return repaired[0], enter_targets[0], repaired[1], repaired[2]
+
+    # 3. 优先保证调班：放宽需分开搭档限制，仍优先保持原搭档直接对调
+    direct_relaxed = best_direct(strict_avoid=False)
+    if direct_relaxed is not None:
+        return direct_relaxed[1], direct_relaxed[2], direct_relaxed[3], direct_relaxed[4]
+
+    # 4. 放宽需分开搭档限制并重配后续待洗班（尽量保留原搭档）
+    repaired_relaxed = _search_glass_repair(
+        all_shifts, round_number, prev_round_last, ia, new_current,
+        later, leave_id, enter_id, avoid_sets, names, strict_avoid=False,
+    )
+    if repaired_relaxed is not None:
+        return repaired_relaxed[0], enter_targets[0], repaired_relaxed[1], repaired_relaxed[2]
+
+    return None
+
+
 def apply_person_swap(
     conn: sqlite3.Connection,
     leave_member_id: int,
@@ -688,7 +939,7 @@ def apply_person_swap(
     record: bool = True,
     confirmed_plan: list[str] | None = None,
 ) -> dict[str, Any]:
-    """单人调班：两人互换，各自原搭档继续留在原班。默认只调最近（当前）班。"""
+    """单人调班：优先保证调班成功，其次尽量保留原有搭档。默认只调最近（当前）班。"""
     if leave_member_id == enter_member_id:
         return {"ok": False, "error": "请选择两个不同的人"}
 
@@ -705,96 +956,81 @@ def apply_person_swap(
         ).fetchone()
     else:
         sa = find_member_pending_shift(conn, round_id, leave_member_id)
-    sb = find_member_pending_shift(conn, round_id, enter_member_id)
     if not sa:
         return {"ok": False, "error": "要调走的人不在未完成班次中"}
-    if not sb:
-        return {"ok": False, "error": "换上来的人本轮没有更近的待洗班次可对调"}
-    if sa["id"] == sb["id"]:
+    if enter_member_id in (sa["member1_id"], sa["member2_id"]):
         return {"ok": False, "error": "两人已在同一班，无需对调"}
 
     all_shifts = get_shifts_for_round(conn, round_id)
-    sequence = [(s["member1_id"], s["member2_id"]) for s in all_shifts]
     ia = sa["shift_number"] - 1
-    ib = sb["shift_number"] - 1
-    before_a = sequence[ia]
-    before_b = sequence[ib]
-
-    def replace_person(pair: tuple[int, int], old: int, new: int) -> tuple[int, int]:
-        a, b = pair
-        if a == old:
-            return (new, b)
-        if b == old:
-            return (a, new)
-        raise ValueError("成员不在该班")
-
-    try:
-        sequence[ia] = replace_person(sequence[ia], leave_member_id, enter_member_id)
-        sequence[ib] = replace_person(sequence[ib], enter_member_id, leave_member_id)
-    except ValueError as exc:
-        return {"ok": False, "error": str(exc)}
-
-    ok, reason = validate_shift_sequence(sequence, avoid_sets=avoid_pair_sets(conn), check_adjacency=False)
-    if not ok:
-        return {"ok": False, "error": f"调班后冲突：{reason}，当前班继续待办"}
+    if not any(
+        i != ia
+        and s["status"] == "pending"
+        and enter_member_id in (s["member1_id"], s["member2_id"])
+        for i, s in enumerate(all_shifts)
+    ):
+        return {"ok": False, "error": "换上来的人本轮没有更近的待洗班次可对调"}
 
     round_number = current["round_number"]
-    proposed = [
-        dict(shift, round_number=round_number, member1_id=a, member2_id=b)
-        for shift, (a, b) in zip(all_shifts, sequence)
-    ]
-    if 0 in (ia, ib):
-        prev_round = conn.execute(
-            """
-            SELECT s.*, r.round_number
-            FROM rounds r
-            JOIN shifts s ON s.round_id = r.id AND s.shift_number = ?
-            WHERE r.round_number < ? AND r.status IN ('published', 'completed')
-            ORDER BY r.round_number DESC
-            LIMIT 1
-            """,
-            (config.SHIFTS_PER_ROUND, round_number),
-        ).fetchone()
-        if prev_round:
-            proposed.insert(0, dict(prev_round))
+    prev_round = conn.execute(
+        """
+        SELECT s.*, r.round_number
+        FROM rounds r
+        JOIN shifts s ON s.round_id = r.id AND s.shift_number = ?
+        WHERE r.round_number < ? AND r.status IN ('published', 'completed')
+        ORDER BY r.round_number DESC
+        LIMIT 1
+        """,
+        (config.SHIFTS_PER_ROUND, round_number),
+    ).fetchone()
+    prev_round_last = dict(prev_round) if prev_round else None
 
     names = member_map(conn)
-    changed_ids = {sa["id"], sb["id"]}
-    overlaps = []
-    overlap_details = []
-    for before, after in zip(proposed, proposed[1:]):
-        if not changed_ids.intersection((before["id"], after["id"])):
+    planned = _plan_glass_swap(
+        all_shifts,
+        round_number,
+        prev_round_last,
+        ia,
+        leave_member_id,
+        enter_member_id,
+        avoid_pair_sets(conn),
+        names,
+    )
+    if planned is None:
+        return {"ok": False, "error": "调班后无法形成有效排班，当前班继续待办"}
+
+    sequence, ib, overlaps, overlap_details = planned
+    sb = all_shifts[ib]
+    before_a = (sa["member1_id"], sa["member2_id"])
+    before_b = (sb["member1_id"], sb["member2_id"])
+
+    changes = []
+    for shift, pair in zip(all_shifts, sequence):
+        before = (shift["member1_id"], shift["member2_id"])
+        if set(before) == set(pair):
             continue
-        shared = _shared_members(before, after)
-        if len(shared) > 1:
-            return {"ok": False, "error": "调班后相邻两班的两位成员都相同，请更换人选"}
-        if shared:
-            overlaps.append(_overlap_key(before, after))
-            person = names[next(iter(shared))]["name"]
-            overlap_details.append(
-                f"{person}：第 {before['round_number']} 轮第 {before['shift_number']} 班、"
-                f"第 {after['round_number']} 轮第 {after['shift_number']} 班"
-            )
-    plan = [f"{sa['id']}:{sb['id']}:{before_a}:{before_b}", *overlaps]
+        changes.append(
+            {
+                "shift_number": shift["shift_number"],
+                "before": list(before),
+                "after": list(pair),
+            }
+        )
+
+    plan = [f"{sa['id']}:{sb['id']}:{changes}", *overlaps]
     if confirmed_plan is not None and (not overlaps or plan != confirmed_plan or not record):
         return {"ok": False, "error": "班表已更新，请重新选择人员并确认调班"}
     if overlaps and confirmed_plan is None:
         return {"ok": False, "confirm_plan": plan, "overlap_details": overlap_details}
 
-    conn.execute(
-        """
-        UPDATE shifts SET member1_id = ?, member2_id = ?
-        WHERE round_id = ? AND shift_number = ?
-        """,
-        (sequence[ia][0], sequence[ia][1], round_id, sa["shift_number"]),
-    )
-    conn.execute(
-        """
-        UPDATE shifts SET member1_id = ?, member2_id = ?
-        WHERE round_id = ? AND shift_number = ?
-        """,
-        (sequence[ib][0], sequence[ib][1], round_id, sb["shift_number"]),
-    )
+    for change in changes:
+        conn.execute(
+            """
+            UPDATE shifts SET member1_id = ?, member2_id = ?
+            WHERE round_id = ? AND shift_number = ?
+            """,
+            (change["after"][0], change["after"][1], round_id, change["shift_number"]),
+        )
 
     leave_name = names[leave_member_id]["name"]
     enter_name = names[enter_member_id]["name"]
@@ -803,6 +1039,12 @@ def apply_person_swap(
     after_a_label = pair_label(conn, sequence[ia][0], sequence[ia][1])
     after_b_label = pair_label(conn, sequence[ib][0], sequence[ib][1])
     approval_note = "，已确认连续上岗" if overlaps else ""
+    extra = [
+        f"第 {change['shift_number']} 班 {pair_label(conn, change['after'][0], change['after'][1])}"
+        for change in changes
+        if change["shift_number"] not in (sa["shift_number"], sb["shift_number"])
+    ]
+    extra_note = f"，一并调整：{'、'.join(extra)}" if extra else ""
 
     if record:
         conn.execute(
@@ -820,14 +1062,14 @@ def apply_person_swap(
                 before_b_label,
                 after_a_label,
                 after_b_label,
-                f"{leave_name} ↔ {enter_name}（单人调班，搭档继续{approval_note}）",
+                f"{leave_name} ↔ {enter_name}（单人调班，搭档继续{approval_note}{extra_note}）",
                 utc_now(),
             ),
         )
         history_log.log_action(
             conn,
             "swap",
-            f"调班：{leave_name} ↔ {enter_name}（搭档继续{approval_note}）",
+            f"调班：{leave_name} ↔ {enter_name}（搭档继续{approval_note}{extra_note}）",
             {
                 "round_id": round_id,
                 "shift_a_number": sa["shift_number"],
@@ -840,6 +1082,7 @@ def apply_person_swap(
                 "enter_name": enter_name,
                 "refreshed_future": True,
                 "approved_overlaps": overlaps,
+                "changes": changes,
             },
         )
 
@@ -855,7 +1098,7 @@ def apply_person_swap(
     return {
         "ok": True,
         "message": (
-            f"调班已生效：{leave_name} 与 {enter_name} 对调（搭档继续{approval_note}）。"
+            f"调班已生效：{leave_name} 与 {enter_name} 对调（搭档继续{approval_note}{extra_note}）。"
             f"现为 {after_a_label}{suffix}"
         ),
         "after_a": after_a_label,

@@ -1,6 +1,7 @@
 """洗磁子排班：独立于洗玻璃的一轮 7 班表。"""
 from __future__ import annotations
 
+from collections import Counter
 import sqlite3
 from itertools import permutations
 from typing import Any
@@ -277,6 +278,121 @@ def _validate_magnet_sequence(
     return True, ""
 
 
+def _search_magnet_repair(
+    pairs: list[tuple[int, int]],
+    statuses: list[str],
+    current_index: int,
+    new_current: tuple[int, int],
+    later: list[int],
+    leave_id: int,
+    enter_id: int,
+    avoid_sets: list[frozenset[int]],
+    *,
+    strict_avoid: bool,
+) -> list[tuple[int, int]] | None:
+    avoid_lookup = set(avoid_sets)
+    if strict_avoid and frozenset(new_current) in avoid_lookup:
+        return None
+    if current_index > 0 and set(pairs[current_index - 1]) & set(new_current):
+        return None
+
+    pool: Counter[int] = Counter()
+    orig_later_pairs: Counter[frozenset[int]] = Counter()
+    for idx in later:
+        a, b = pairs[idx]
+        pool[a] += 1
+        pool[b] += 1
+        orig_later_pairs[frozenset((a, b))] += 1
+
+    if pool[enter_id] <= 0:
+        return None
+    pool[enter_id] -= 1
+    if pool[enter_id] == 0:
+        del pool[enter_id]
+    pool[leave_id] += 1
+
+    later_set = set(later)
+    work = pairs.copy()
+    work[current_index] = new_current
+    active_avoid = avoid_sets if strict_avoid else None
+
+    best_score: tuple[int, int, int] | None = None
+    best_seq: list[tuple[int, int]] | None = None
+
+    def backtrack(pos: int, avoid_so_far: int, preserved: int, changed: int) -> None:
+        nonlocal best_score, best_seq
+        rem = len(later) - pos
+        if rem == 0:
+            if not _validate_magnet_sequence(work, statuses, active_avoid)[0]:
+                return
+            score = (avoid_so_far, -preserved, changed)
+            if best_score is None or score < best_score:
+                best_score = score
+                best_seq = work.copy()
+            return
+
+        if max(pool.values(), default=0) > (rem + 1) // 2:
+            return
+        if best_score is not None:
+            if avoid_so_far > best_score[0]:
+                return
+            if avoid_so_far == best_score[0] and -(preserved + rem) > best_score[1]:
+                return
+
+        idx = later[pos]
+        left_set = frozenset(work[idx - 1]) if idx > 0 else None
+        right_set = (
+            frozenset(work[idx + 1])
+            if idx + 1 < len(work) and (idx + 1) not in later_set
+            else None
+        )
+        orig_here = frozenset(pairs[idx])
+        available = sorted(m for m, c in pool.items() if c > 0)
+
+        for i_u in range(len(available)):
+            u = available[i_u]
+            if left_set is not None and u in left_set:
+                continue
+            if right_set is not None and u in right_set:
+                continue
+            for i_v in range(i_u + 1, len(available)):
+                v = available[i_v]
+                if left_set is not None and v in left_set:
+                    continue
+                if right_set is not None and v in right_set:
+                    continue
+                fpair = frozenset((u, v))
+                is_avoid = fpair in avoid_lookup
+                if strict_avoid and is_avoid:
+                    continue
+                next_avoid = avoid_so_far + (1 if is_avoid else 0)
+                if best_score is not None and next_avoid > best_score[0]:
+                    continue
+
+                pool[u] -= 1
+                pool[v] -= 1
+                was_orig = orig_later_pairs[fpair] > 0
+                if was_orig:
+                    orig_later_pairs[fpair] -= 1
+                work[idx] = pairs[idx] if fpair == orig_here else (u, v)
+
+                backtrack(
+                    pos + 1,
+                    next_avoid,
+                    preserved + (1 if was_orig else 0),
+                    changed + (0 if fpair == orig_here else 1),
+                )
+
+                if was_orig:
+                    orig_later_pairs[fpair] += 1
+                pool[u] += 1
+                pool[v] += 1
+
+    base_avoid = 1 if frozenset(new_current) in avoid_lookup else 0
+    backtrack(0, base_avoid, 0, 0)
+    return best_seq
+
+
 def _plan_magnet_swap(
     shifts: list[dict[str, Any]],
     current_index: int,
@@ -286,33 +402,76 @@ def _plan_magnet_swap(
 ) -> tuple[list[tuple[int, int]] | None, int | None]:
     pairs = [(s["member1_id"], s["member2_id"]) for s in shifts]
     statuses = [s["status"] for s in shifts]
+    new_current = tuple(enter_id if m == leave_id else m for m in pairs[current_index])
     later = [i for i in range(current_index + 1, len(shifts)) if statuses[i] == "pending"]
-    candidates = [
-        i for i in later
-        if enter_id in pairs[i] and leave_id not in pairs[i]
-    ]
-    best = None
-    for target in candidates:
-        proposal = pairs.copy()
-        proposal[current_index] = tuple(enter_id if m == leave_id else m for m in pairs[current_index])
-        proposal[target] = tuple(leave_id if m == enter_id else m for m in pairs[target])
-        if _validate_magnet_sequence(proposal, statuses, avoid_sets)[0]:
-            return proposal, target
+    enter_targets = [i for i in later if enter_id in pairs[i]]
+    if not enter_targets:
+        return None, None
+    candidates = [i for i in enter_targets if leave_id not in pairs[i]]
+    avoid_lookup = set(avoid_sets)
 
-        # 整对调整后续待洗班的位置，保留各人的次数和已完成班次。
-        for order in permutations(later):
-            moved = sum(dst != src for dst, src in zip(later, order))
-            distance = sum(abs(dst - src) for dst, src in zip(later, order))
-            score = (moved, distance, target)
-            if best is not None and score >= best[0]:
+    def _count_avoid(seq: list[tuple[int, int]]) -> int:
+        return sum(
+            1
+            for i, pair in enumerate(seq)
+            if statuses[i] == "pending" and frozenset(pair) in avoid_lookup
+        )
+
+    def _plan_whole_pair(strict_avoid: bool) -> tuple[list[tuple[int, int]] | None, int | None]:
+        active_avoid = avoid_sets if strict_avoid else None
+        best = None
+        for target in candidates:
+            proposal = pairs.copy()
+            proposal[current_index] = new_current
+            proposal[target] = tuple(leave_id if m == enter_id else m for m in pairs[target])
+            if _validate_magnet_sequence(proposal, statuses, active_avoid)[0]:
+                score = (_count_avoid(proposal), 0, 0, target)
+                if best is None or score < best[0]:
+                    best = (score, proposal, target)
                 continue
-            reordered = proposal.copy()
-            for dst, src in zip(later, order):
-                reordered[dst] = proposal[src]
-            if _validate_magnet_sequence(reordered, statuses, avoid_sets)[0]:
-                best = (score, reordered, target)
-    if best is not None:
-        return best[1], best[2]
+
+            # 整对调整后续待洗班的位置，保留各人的次数和已完成班次。
+            for order in permutations(later):
+                moved = sum(dst != src for dst, src in zip(later, order))
+                distance = sum(abs(dst - src) for dst, src in zip(later, order))
+                reordered = proposal.copy()
+                for dst, src in zip(later, order):
+                    reordered[dst] = proposal[src]
+                if not _validate_magnet_sequence(reordered, statuses, active_avoid)[0]:
+                    continue
+                score = (_count_avoid(reordered), moved, distance, target)
+                if best is None or score < best[0]:
+                    best = (score, reordered, target)
+        if best is not None:
+            return best[1], best[2]
+        return None, None
+
+    # 1. 优先保持原搭档（直接对调或整对重排），并避开需分开的搭档
+    planned, target = _plan_whole_pair(strict_avoid=True)
+    if planned is not None:
+        return planned, target
+
+    # 2. 拆配后续待洗班（尽量保留原搭档，且避开需分开的搭档）
+    repaired = _search_magnet_repair(
+        pairs, statuses, current_index, new_current, later, leave_id, enter_id, avoid_sets,
+        strict_avoid=True,
+    )
+    if repaired is not None:
+        return repaired, enter_targets[0]
+
+    # 3. 优先保证调班：放宽需分开搭档限制，仍优先保持原搭档
+    planned_relaxed, target_relaxed = _plan_whole_pair(strict_avoid=False)
+    if planned_relaxed is not None:
+        return planned_relaxed, target_relaxed
+
+    # 4. 放宽需分开搭档限制并拆配后续待洗班（尽量保留原搭档）
+    repaired_relaxed = _search_magnet_repair(
+        pairs, statuses, current_index, new_current, later, leave_id, enter_id, avoid_sets,
+        strict_avoid=False,
+    )
+    if repaired_relaxed is not None:
+        return repaired_relaxed, enter_targets[0]
+
     return None, None
 
 

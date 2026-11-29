@@ -238,22 +238,18 @@ def undo_last(conn: sqlite3.Connection) -> dict[str, Any]:
 
     elif action_type == "swap":
         round_id = payload["round_id"]
-        before_a = payload["before_a"]
-        before_b = payload["before_b"]
-        conn.execute(
-            """
-            UPDATE shifts SET member1_id = ?, member2_id = ?
-            WHERE round_id = ? AND shift_number = ?
-            """,
-            (before_a[0], before_a[1], round_id, payload["shift_a_number"]),
-        )
-        conn.execute(
-            """
-            UPDATE shifts SET member1_id = ?, member2_id = ?
-            WHERE round_id = ? AND shift_number = ?
-            """,
-            (before_b[0], before_b[1], round_id, payload["shift_b_number"]),
-        )
+        changes = payload.get("changes") or [
+            {"shift_number": payload["shift_a_number"], "before": payload["before_a"]},
+            {"shift_number": payload["shift_b_number"], "before": payload["before_b"]},
+        ]
+        for change in changes:
+            conn.execute(
+                """
+                UPDATE shifts SET member1_id = ?, member2_id = ?
+                WHERE round_id = ? AND shift_number = ?
+                """,
+                (change["before"][0], change["before"][1], round_id, change["shift_number"]),
+            )
         # 删除对应调班展示记录（按时间近似匹配最近一条）
         conn.execute(
             """

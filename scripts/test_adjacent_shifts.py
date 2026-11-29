@@ -173,6 +173,158 @@ class AdjacentShiftTests(unittest.TestCase):
         with db_session() as conn:
             self.assertEqual(magnet_logic.list_magnet_shifts(conn), before)
 
+    def test_glass_swap_relaxes_avoid_pair_when_needed(self):
+        with db_session(immediate=True) as conn:
+            ids = schedule_logic.name_to_id(conn)
+            # 合法 7 班分布（第 1-2 班已完成：吴+王、韩+卢）：
+            # 第 3 班设为 刘渝凡+申亚杰，第 4 班 王鹏超+吴劲锐，第 5 班 崔颖璇+韩旭，第 6 班 卢新福+崔颖璇，第 7 班 申亚杰+刘渝凡
+            round_id = schedule_logic.get_current_pending_shift(conn)["round_id"]
+            conn.execute(
+                "UPDATE shifts SET member1_id = ?, member2_id = ? WHERE round_id = ? AND shift_number = 3",
+                (ids["刘渝凡"], ids["申亚杰"], round_id),
+            )
+            conn.execute(
+                "UPDATE shifts SET member1_id = ?, member2_id = ? WHERE round_id = ? AND shift_number = 5",
+                (ids["崔颖璇"], ids["韩旭"], round_id),
+            )
+            # 申亚杰 <-> 吴劲锐 会使第 3 班变为 刘渝凡+吴劲锐（AVOID_PAIRS），优先保证调班成功
+            result = schedule_logic.apply_person_swap(conn, ids["申亚杰"], ids["吴劲锐"])
+            self.assertTrue(result["ok"], result)
+            updated = schedule_logic.get_current_pending_shift(conn)
+            self.assertEqual(
+                {updated["member1_id"], updated["member2_id"]},
+                {ids["刘渝凡"], ids["吴劲锐"]},
+            )
+
+    def test_glass_swap_repairs_later_shifts_and_preserves_other_pairs_with_undo(self):
+        with db_session(immediate=True) as conn:
+            ids = schedule_logic.name_to_id(conn)
+            # 合法 7 班分布（第 1 班 吴+王，第 2 班 韩+卢）：
+            # 剩余 5 班每人次数：吴1 王1 韩1 卢1 崔2 申2 刘2
+            # 令 卢新福 只出现在第 5 班且与 申亚杰 同班，直接对调会造成 (申亚杰, 申亚杰)
+            round_id = schedule_logic.get_current_pending_shift(conn)["round_id"]
+            custom = [
+                (3, ids["申亚杰"], ids["崔颖璇"]),
+                (4, ids["王鹏超"], ids["吴劲锐"]),
+                (5, ids["申亚杰"], ids["卢新福"]),
+                (6, ids["韩旭"], ids["刘渝凡"]),
+                (7, ids["崔颖璇"], ids["刘渝凡"]),
+            ]
+            for num, m1, m2 in custom:
+                conn.execute(
+                    "UPDATE shifts SET member1_id = ?, member2_id = ? WHERE round_id = ? AND shift_number = ?",
+                    (m1, m2, round_id, num),
+                )
+            before = [
+                (s["shift_number"], s["member1_id"], s["member2_id"])
+                for s in schedule_logic.get_shifts_for_round(conn, round_id)
+            ]
+
+            result = schedule_logic.apply_person_swap(conn, ids["申亚杰"], ids["卢新福"])
+            if not result.get("ok") and result.get("confirm_plan"):
+                result = schedule_logic.apply_person_swap(
+                    conn, ids["申亚杰"], ids["卢新福"], confirmed_plan=result["confirm_plan"]
+                )
+            self.assertTrue(result["ok"], result)
+
+            after_shifts = schedule_logic.get_shifts_for_round(conn, round_id)
+            self.assertEqual(
+                {after_shifts[2]["member1_id"], after_shifts[2]["member2_id"]},
+                {ids["卢新福"], ids["崔颖璇"]},
+            )
+            ok, msg = schedule_logic.validate_shift_sequence(
+                [(s["member1_id"], s["member2_id"]) for s in after_shifts],
+                avoid_sets=None,
+                check_adjacency=False,
+            )
+            self.assertTrue(ok, msg)
+            # 原本未受影响的搭档（如 王鹏超+吴劲锐、韩旭+刘渝凡 等）应尽量保留
+            orig_later_pairs = {frozenset((m1, m2)) for _, m1, m2 in custom[1:]}
+            after_later_pairs = [
+                frozenset((s["member1_id"], s["member2_id"])) for s in after_shifts[3:]
+            ]
+            self.assertGreaterEqual(sum(p in orig_later_pairs for p in after_later_pairs), 2)
+
+            undone = history_log.undo_last(conn)
+            self.assertTrue(undone["ok"], undone)
+            restored = [
+                (s["shift_number"], s["member1_id"], s["member2_id"])
+                for s in schedule_logic.get_shifts_for_round(conn, round_id)
+            ]
+            self.assertEqual(restored, before)
+
+    def test_magnet_swap_relaxes_avoid_pair_when_needed(self):
+        with db_session(immediate=True) as conn:
+            ids = schedule_logic.name_to_id(conn)
+            # 默认洗磁子第 1-2 班完成后，第 3 班为 (刘渝凡, 申亚杰)，第 4 班为 (吴劲锐, 王鹏超)
+            # 调整第 2 班避免与吴劲锐冲突，测试 申亚杰 <-> 吴劲锐 使第 3 班变为 刘渝凡+吴劲锐
+            conn.execute(
+                "UPDATE magnet_shifts SET member1_id = ?, member2_id = ? WHERE shift_number = 2",
+                (ids["崔颖璇"], ids["韩旭"]),
+            )
+            conn.execute(
+                "UPDATE magnet_shifts SET member1_id = ?, member2_id = ? WHERE shift_number = 5",
+                (ids["吴劲锐"], ids["崔颖璇"]),
+            )
+            self.assertTrue(magnet_logic.complete_magnet_shift(conn)["ok"])
+            self.assertTrue(magnet_logic.complete_magnet_shift(conn)["ok"])
+            current = magnet_logic.get_current_magnet_shift(conn)
+            self.assertEqual(
+                {current["member1_id"], current["member2_id"]},
+                {ids["刘渝凡"], ids["申亚杰"]},
+            )
+            result = magnet_logic.apply_magnet_person_swap(conn, ids["申亚杰"], ids["吴劲锐"])
+            self.assertTrue(result["ok"], result)
+            updated = magnet_logic.get_current_magnet_shift(conn)
+            self.assertEqual(
+                {updated["member1_id"], updated["member2_id"]},
+                {ids["刘渝凡"], ids["吴劲锐"]},
+            )
+
+    def test_magnet_swap_repairs_later_shifts_and_undo_restores_all(self):
+        with db_session(immediate=True) as conn:
+            ids = schedule_logic.name_to_id(conn)
+            # 7 人各恰好 2 次；第 1-2 班已完成，剩余 5 班中 卢新福 只出现在第 5 班且与 申亚杰 同班
+            custom = [
+                (1, ids["卢新福"], ids["王鹏超"], "completed"),
+                (2, ids["韩旭"], ids["刘渝凡"], "completed"),
+                (3, ids["申亚杰"], ids["崔颖璇"], "pending"),
+                (4, ids["吴劲锐"], ids["王鹏超"], "pending"),
+                (5, ids["申亚杰"], ids["卢新福"], "pending"),
+                (6, ids["吴劲锐"], ids["韩旭"], "pending"),
+                (7, ids["崔颖璇"], ids["刘渝凡"], "pending"),
+            ]
+            for num, m1, m2, status in custom:
+                conn.execute(
+                    """
+                    UPDATE magnet_shifts
+                    SET member1_id = ?, member2_id = ?, status = ?, completed_at = ?
+                    WHERE shift_number = ?
+                    """,
+                    (m1, m2, status, "2026-11-28 10:00:00" if status == "completed" else None, num),
+                )
+            before = magnet_logic.list_magnet_shifts(conn)
+
+            # 申亚杰 <-> 卢新福：卢新福后续只与申亚杰同班（第 5 班），必须拆配后续班次才能成功
+            result = magnet_logic.apply_magnet_person_swap(conn, ids["申亚杰"], ids["卢新福"])
+            self.assertTrue(result["ok"], result)
+
+            after = magnet_logic.list_magnet_shifts(conn)
+            self.assertEqual(
+                {after[2]["member1_id"], after[2]["member2_id"]},
+                {ids["卢新福"], ids["崔颖璇"]},
+            )
+            ok, msg = magnet_logic._validate_magnet_sequence(
+                [(s["member1_id"], s["member2_id"]) for s in after],
+                [s["status"] for s in after],
+                avoid_sets=None,
+            )
+            self.assertTrue(ok, msg)
+
+            undone = magnet_logic.undo_magnet_last(conn)
+            self.assertTrue(undone["ok"], undone)
+            self.assertEqual(magnet_logic.list_magnet_shifts(conn), before)
+
 
 if __name__ == "__main__":
     unittest.main()
