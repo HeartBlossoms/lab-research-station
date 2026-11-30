@@ -14,7 +14,7 @@ def main() -> None:
     c = app.test_client()
     r = c.get("/login")
     assert r.status_code == 200
-    assert "实验室洗玻璃轮班".encode("utf-8") in r.data
+    assert "实验室科研服务站".encode("utf-8") in r.data
 
     r = c.post(
         "/login",

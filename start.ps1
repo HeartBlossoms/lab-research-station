@@ -1,9 +1,9 @@
-# 实验室洗玻璃轮班 — PowerShell 启动脚本
+﻿# 实验室科研服务站 — PowerShell 启动脚本
 $ErrorActionPreference = "Stop"
 Set-Location -Path $PSScriptRoot
 
 Write-Host "========================================"
-Write-Host "  实验室洗玻璃轮班"
+Write-Host "  实验室科研服务站"
 Write-Host "========================================"
 
 $py = $null

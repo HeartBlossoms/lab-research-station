@@ -70,7 +70,7 @@ def main() -> None:
         {
             "name": REPO,
             "private": True,
-            "description": "Lab glass washing duty schedule (Flask) for campus LAN / LubanCat 3588",
+            "description": "实验室科研服务站（实验室值日排班与实验流程，Flask / LubanCat 3588）",
             "auto_init": False,
         },
     )

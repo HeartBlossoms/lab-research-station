@@ -1,4 +1,4 @@
-"""实验室洗玻璃轮班 — Flask 应用入口（无需登录）。"""
+"""实验室科研服务站 — Flask 应用入口（无需登录）。"""
 from __future__ import annotations
 
 from flask import Flask, abort, flash, jsonify, redirect, render_template, request, url_for
@@ -454,7 +454,7 @@ def create_app() -> Flask:
 
     @app.context_processor
     def inject_globals():
-        return {"app_title": "科研服务站", "duty": _duty_mode()}
+        return {"app_title": "实验室科研服务站", "duty": _duty_mode()}
 
     return app
 
