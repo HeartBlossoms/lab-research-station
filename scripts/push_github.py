@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 GIT = r"D:\Git\cmd\git.exe"
-REPO = "lab-glass-duty"
+REPO = "lab-research-station"
 
 
 def git_credential() -> tuple[str, str]:

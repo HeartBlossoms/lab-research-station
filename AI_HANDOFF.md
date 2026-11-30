@@ -1,9 +1,9 @@
-# AI 交接文档 · lab-glass-duty
+# AI 交接文档 · 实验室科研服务站（lab-research-station）
 
-> 给接手的 AI：先读本文，再改代码。用户名亚杰；仓库与板卡都是生产在用的实验室轮班站。
+> 给接手的 AI：先读本文，再改代码。用户名亚杰；仓库与板卡都是生产在用的实验室科研服务站。
 
-**最后同步时间**：2026-11-14  
-**GitHub**：https://github.com/HeartBlossoms/lab-glass-duty（`main`）  
+**最后同步时间**：2026-11-30  
+**GitHub**：https://github.com/HeartBlossoms/lab-research-station（`main`）  
 **本机路径**：`E:\cursor_project\lab-glass-duty`  
 **板卡入口**：http://10.51.6.100:8080/  
 **板卡部署**：`/opt/lab-glass-duty` · systemd 服务 `lab-glass-duty`
