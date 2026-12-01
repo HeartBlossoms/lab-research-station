@@ -13,11 +13,31 @@ import magnet_logic
 import schedule_logic
 
 
+SEVEN_MEMBER_MAGNET_SHIFTS = [
+    ("申亚杰", "卢新福"),
+    ("吴劲锐", "崔颖璇"),
+    ("刘渝凡", "申亚杰"),
+    ("吴劲锐", "王鹏超"),
+    ("崔颖璇", "韩旭"),
+    ("卢新福", "刘渝凡"),
+    ("韩旭", "王鹏超"),
+]
+
+
 class AdjacentShiftTests(unittest.TestCase):
     def setUp(self):
         directory = self.enterContext(TemporaryDirectory())
         database = Path(directory) / "schedule.db"
-        self.enterContext(patch.multiple(config, DATA_DIR=database.parent, DATABASE_PATH=database))
+        self.enterContext(
+            patch.multiple(
+                config,
+                DATA_DIR=database.parent,
+                DATABASE_PATH=database,
+                INACTIVE_MEMBERS=set(),
+                SHIFTS_PER_ROUND=7,
+                MAGNET_SHIFTS=SEVEN_MEMBER_MAGNET_SHIFTS,
+            )
+        )
         from app import create_app
 
         self.client = create_app().test_client()
@@ -324,6 +344,69 @@ class AdjacentShiftTests(unittest.TestCase):
             undone = magnet_logic.undo_magnet_last(conn)
             self.assertTrue(undone["ok"], undone)
             self.assertEqual(magnet_logic.list_magnet_shifts(conn), before)
+
+
+class SixMemberScheduleTests(unittest.TestCase):
+    def setUp(self):
+        directory = self.enterContext(TemporaryDirectory())
+        database = Path(directory) / "schedule.db"
+        self.enterContext(patch.multiple(config, DATA_DIR=database.parent, DATABASE_PATH=database))
+        from app import create_app
+
+        self.client = create_app().test_client()
+
+    def test_six_member_glass_and_magnet_schedules_exclude_inactive_member(self):
+        with db_session() as conn:
+            active_names = [m["name"] for m in schedule_logic.ordered_members(conn)]
+            self.assertEqual(len(active_names), 6)
+            self.assertNotIn("刘渝凡", active_names)
+
+            current = schedule_logic.get_current_pending_shift(conn)
+            self.assertIsNotNone(current)
+            round_shifts = schedule_logic.get_shifts_for_round(conn, current["round_id"])
+            self.assertEqual(len(round_shifts), 6)
+            for s in round_shifts:
+                self.assertNotIn("刘渝凡", (s["member1_name"], s["member2_name"]))
+            ok, msg = schedule_logic.validate_shift_sequence(
+                [(s["member1_id"], s["member2_id"]) for s in round_shifts]
+            )
+            self.assertTrue(ok, msg)
+
+            magnet_shifts = magnet_logic.list_magnet_shifts(conn)
+            self.assertEqual(len(magnet_shifts), 6)
+            for s in magnet_shifts:
+                self.assertNotIn("刘渝凡", (s["member1_name"], s["member2_name"]))
+            ok, msg = magnet_logic._validate_magnet_sequence(
+                [(s["member1_id"], s["member2_id"]) for s in magnet_shifts],
+                [s["status"] for s in magnet_shifts],
+            )
+            self.assertTrue(ok, msg)
+
+    def test_six_member_pages_render_dynamic_shift_counts(self):
+        duty_html = self.client.get("/duty?duty=glass").get_data(as_text=True)
+        self.assertIn("共 6 班", duty_html)
+        self.assertIn("/ 6 班", duty_html)
+        sched_html = self.client.get("/duty/schedule?duty=magnet").get_data(as_text=True)
+        self.assertIn("本轮 6 班", sched_html)
+        swap_html = self.client.get("/duty/swap?duty=magnet").get_data(as_text=True)
+        self.assertIn("/ 6 班", swap_html)
+
+    def test_six_member_glass_and_magnet_swaps_work(self):
+        with db_session(immediate=True) as conn:
+            current = schedule_logic.get_current_pending_shift(conn)
+            ids = schedule_logic.name_to_id(conn)
+            # 6 人模式第 3 班 (崔颖璇, 申亚杰)，与第 4 班中的 王鹏超 对调
+            res = schedule_logic.apply_person_swap(conn, current["member1_id"], ids["王鹏超"])
+            if not res.get("ok") and res.get("confirm_plan"):
+                res = schedule_logic.apply_person_swap(
+                    conn, current["member1_id"], ids["王鹏超"], confirmed_plan=res["confirm_plan"]
+                )
+            self.assertTrue(res["ok"], res)
+            self.assertFalse(schedule_logic.has_pending_adjacency_conflict(conn))
+
+            mcur = magnet_logic.get_current_magnet_shift(conn)
+            mres = magnet_logic.apply_magnet_person_swap(conn, mcur["member1_id"], ids["崔颖璇"])
+            self.assertTrue(mres["ok"], mres)
 
 
 if __name__ == "__main__":

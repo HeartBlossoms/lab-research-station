@@ -129,13 +129,15 @@ def init_db() -> None:
 
 
 def seed_members(conn: sqlite3.Connection) -> None:
+    inactive = getattr(config, "INACTIVE_MEMBERS", set())
     for idx, item in enumerate(config.MEMBERS):
+        active = 0 if item["name"] in inactive else 1
         conn.execute(
             """
             INSERT INTO members (code, name, active, sort_order)
-            VALUES (?, ?, 1, ?)
+            VALUES (?, ?, ?, ?)
             """,
-            (item["code"], item["name"], idx),
+            (item["code"], item["name"], active, idx),
         )
     for row in conn.execute("SELECT id FROM members").fetchall():
         conn.execute(

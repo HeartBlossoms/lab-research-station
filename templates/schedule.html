@@ -50,7 +50,7 @@
 
   <section class="duty-panel" data-duty-panel="magnet" {% if duty != 'magnet' %}hidden{% endif %}>
     <h1 class="page-title">洗磁子 · 本轮班表</h1>
-    <p class="muted">展示本轮全部 7 班。已完成用灰色，当前待洗高亮。</p>
+    <p class="muted">展示本轮全部 {{ magnet_shifts|length }} 班。已完成用灰色，当前待洗高亮。</p>
 
     <section class="panel">
       <h2 class="panel-title">本轮进度（每人 2 次）</h2>
@@ -63,7 +63,7 @@
 
     <section class="panel">
       <div class="panel-head">
-        <h2 class="panel-title">本轮 7 班</h2>
+        <h2 class="panel-title">本轮 {{ magnet_shifts|length }} 班</h2>
         {% if magnet_current %}
         <span class="badge badge-published">进行中 · 第 {{ magnet_current.shift_number }} 班</span>
         {% else %}

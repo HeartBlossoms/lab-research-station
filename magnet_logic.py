@@ -11,7 +11,13 @@ import json
 import config
 import history_log
 from db import utc_now
-from schedule_logic import avoid_pair_sets, name_to_id, ordered_members, pair_label
+from schedule_logic import (
+    all_members,
+    avoid_pair_sets,
+    name_to_id,
+    ordered_members,
+    pair_label,
+)
 
 
 def ensure_magnet_tables(conn: sqlite3.Connection) -> None:
@@ -48,7 +54,7 @@ def ensure_magnet_tables(conn: sqlite3.Connection) -> None:
 def _enrich(conn: sqlite3.Connection, row: sqlite3.Row | None) -> dict[str, Any] | None:
     if row is None:
         return None
-    names = {m["id"]: m["name"] for m in ordered_members(conn)}
+    names = {m["id"]: m["name"] for m in all_members(conn)}
     data = dict(row)
     data["member1_name"] = names.get(data["member1_id"], "?")
     data["member2_name"] = names.get(data["member2_id"], "?")
@@ -61,7 +67,7 @@ def seed_magnet_schedule(conn: sqlite3.Connection) -> None:
     if count:
         return
 
-    mapping = name_to_id(conn)
+    mapping = name_to_id(conn, include_inactive=True)
     missing = [
         name
         for pair in config.MAGNET_SHIFTS
@@ -257,8 +263,9 @@ def _validate_magnet_sequence(
     statuses: list[str],
     avoid_sets: list[frozenset[int]] | None = None,
 ) -> tuple[bool, str]:
-    if len(shifts) != config.SHIFTS_PER_ROUND:
-        return False, "班次数必须为 7"
+    target = len(shifts)
+    if target < 4:
+        return False, "班次数至少为 4"
 
     counts: dict[int, int] = {}
     for i, (a, b) in enumerate(shifts):
@@ -273,7 +280,7 @@ def _validate_magnet_sequence(
             if statuses[i - 1] == "pending" or statuses[i] == "pending":
                 return False, f"第 {i} 班与第 {i + 1} 班有人连续上岗"
 
-    if sorted(counts.values()) != [2] * config.SHIFTS_PER_ROUND:
+    if sorted(counts.values()) != [2] * target:
         return False, "每人必须恰好上 2 班"
     return True, ""
 

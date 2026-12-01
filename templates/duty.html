@@ -8,7 +8,7 @@
     <article class="hero-card" id="current-card">
       <p class="eyebrow">本次待洗玻璃</p>
       <h1 class="pair-names">{{ current.member1_name }} · {{ current.member2_name }}</h1>
-      <p class="round-meta">第 {{ current.round_number }} / {{ planned_rounds }} 轮 · 第 {{ current.shift_number }} 班 / 共 7 班</p>
+      <p class="round-meta">第 {{ current.round_number }} / {{ planned_rounds }} 轮 · 第 {{ current.shift_number }} 班 / 共 {{ glass_round_total }} 班</p>
     </article>
     {% elif waiting_next_round %}
     <article class="hero-card hero-wait">
@@ -124,13 +124,13 @@
     <article class="hero-card hero-magnet" id="magnet-card">
       <p class="eyebrow">本次待洗磁子</p>
       <h1 class="pair-names">{{ magnet_current.member1_name }} · {{ magnet_current.member2_name }}</h1>
-      <p class="round-meta">第 {{ magnet_current.shift_number }} / 7 班</p>
+      <p class="round-meta">第 {{ magnet_current.shift_number }} / {{ magnet_total }} 班</p>
     </article>
     {% elif magnet_waiting_all_done %}
     <article class="hero-card hero-wait">
       <p class="eyebrow">当前状态</p>
       <h1 class="pair-names">本轮洗磁子已全部完成</h1>
-      <p class="round-meta">七人一轮 7 班均已完成</p>
+      <p class="round-meta">本轮 {{ magnet_total }} 班均已完成</p>
     </article>
     {% else %}
     <article class="hero-card hero-wait">

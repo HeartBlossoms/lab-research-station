@@ -33,7 +33,7 @@
       {{ current.member1_name }} · {{ current.member2_name }}
     </p>
     {% if duty == 'magnet' %}
-    <p class="round-meta">第 {{ current.shift_number }} / 7 班</p>
+    <p class="round-meta">第 {{ current.shift_number }} / {{ magnet_total }} 班</p>
     {% else %}
     <p class="round-meta">第 {{ current.shift_number }} 班 · 单班实时</p>
     {% endif %}

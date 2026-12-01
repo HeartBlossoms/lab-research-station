@@ -67,8 +67,10 @@ def create_app() -> Flask:
             current = logic.get_current_pending_shift(conn)
             adjacent = logic.get_adjacent_shifts(conn, current)
             board = []
+            glass_round_total = config.SHIFTS_PER_ROUND
             if current:
                 board = logic.round_progress_board(conn, current["round_id"])
+                glass_round_total = len(logic.get_shifts_for_round(conn, current["round_id"]))
             else:
                 last_round = conn.execute(
                     """
@@ -80,6 +82,7 @@ def create_app() -> Flask:
                 ).fetchone()
                 if last_round:
                     board = logic.round_progress_board(conn, last_round["id"])
+                    glass_round_total = len(logic.get_shifts_for_round(conn, last_round["id"]))
             stats = logic.completion_stats(conn)
             undoable = history_log.latest_undoable(conn)
             magnet_current = magnet.get_current_magnet_shift(conn)
@@ -97,6 +100,7 @@ def create_app() -> Flask:
             board=board,
             stats=stats,
             planned_rounds=config.TOTAL_ROUNDS,
+            glass_round_total=glass_round_total,
             can_undo=undoable is not None,
             undo_hint=undoable["summary"] if undoable else "",
             magnet_current=magnet_current,
@@ -104,6 +108,7 @@ def create_app() -> Flask:
             magnet_next=magnet_adj.get("next"),
             magnet_waiting_all_done=magnet_adj.get("waiting_all_done"),
             magnet_shifts=magnet_shifts,
+            magnet_total=len(magnet_shifts),
             magnet_board=magnet_board,
             magnet_stats=magnet_stats,
             magnet_can_undo=magnet_undoable is not None,
@@ -278,7 +283,9 @@ def create_app() -> Flask:
                             return redirect(url_for("swap_page", duty="magnet"))
                         error = result.get("error") or "调班失败"
                 round_number = None
+                magnet_total = len(magnet.list_magnet_shifts(conn))
             else:
+                magnet_total = 0
                 form_opts = logic.swap_form_options(conn)
                 current = form_opts["current"]
                 recent = [
@@ -339,6 +346,7 @@ def create_app() -> Flask:
             selected_leave=leave_id,
             selected_enter=enter_id,
             round_number=round_number,
+            magnet_total=magnet_total,
             duty=duty,
         )
 

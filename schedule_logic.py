@@ -22,12 +22,22 @@ def ordered_members(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     ).fetchall()
 
 
+def all_members(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute(
+        """
+        SELECT * FROM members
+        ORDER BY sort_order ASC, id ASC
+        """
+    ).fetchall()
+
+
 def member_map(conn: sqlite3.Connection) -> dict[int, sqlite3.Row]:
-    return {row["id"]: row for row in ordered_members(conn)}
+    return {row["id"]: row for row in all_members(conn)}
 
 
-def name_to_id(conn: sqlite3.Connection) -> dict[str, int]:
-    return {row["name"]: row["id"] for row in ordered_members(conn)}
+def name_to_id(conn: sqlite3.Connection, *, include_inactive: bool = False) -> dict[str, int]:
+    rows = all_members(conn) if include_inactive else ordered_members(conn)
+    return {row["name"]: row["id"] for row in rows}
 
 
 def pair_label(conn: sqlite3.Connection, m1: int, m2: int) -> str:
@@ -36,15 +46,24 @@ def pair_label(conn: sqlite3.Connection, m1: int, m2: int) -> str:
 
 
 def build_shifts_from_order(member_ids: list[int]) -> list[tuple[int, int]]:
-    """标准 7 班模板：A+B → C+D → E+F → G+A → B+C → D+E → F+G。"""
+    """按在岗人数 n (n >= 4) 生成一轮 n 班、每人恰好 2 班且相邻班不重人的模板。"""
     n = len(member_ids)
-    if n != config.SHIFTS_PER_ROUND:
-        raise ValueError(f"需要恰好 {config.SHIFTS_PER_ROUND} 名成员，当前 {n} 人")
+    if n < 4:
+        raise ValueError(f"至少需要 4 名在岗成员，当前 {n} 人")
     shifts: list[tuple[int, int]] = []
-    for k in range(n):
-        i1 = (2 * k) % n
-        i2 = (2 * k + 1) % n
-        shifts.append((member_ids[i1], member_ids[i2]))
+    if n % 2 == 1:
+        # 奇数人（如 7 人）：A+B → C+D → E+F → G+A → B+C → D+E → F+G
+        for k in range(n):
+            i1 = (2 * k) % n
+            i2 = (2 * k + 1) % n
+            shifts.append((member_ids[i1], member_ids[i2]))
+    else:
+        # 偶数人（如 6 人）：A+B → C+D → E+F → B+C → D+E → F+A
+        half = n // 2
+        for k in range(half):
+            shifts.append((member_ids[2 * k], member_ids[2 * k + 1]))
+        for k in range(half):
+            shifts.append((member_ids[2 * k + 1], member_ids[(2 * k + 2) % n]))
     return shifts
 
 
@@ -63,9 +82,11 @@ def validate_shift_sequence(
     avoid_sets: list[frozenset[int]] | None = None,
     *,
     check_adjacency: bool = True,
+    expected_shifts: int | None = None,
 ) -> tuple[bool, str]:
-    if len(shifts) != config.SHIFTS_PER_ROUND:
-        return False, "班次数必须为 7"
+    target = expected_shifts if expected_shifts is not None else len(shifts)
+    if target < 4 or len(shifts) != target:
+        return False, f"班次数必须为 {target}"
 
     counts: dict[int, int] = {}
     for i, (a, b) in enumerate(shifts):
@@ -80,7 +101,7 @@ def validate_shift_sequence(
         if check_adjacency and previous_last is not None and i == 0 and set(previous_last) & {a, b}:
             return False, "与上一轮末班有人连续上岗"
 
-    if sorted(counts.values()) != [config.SHIFTS_PER_MEMBER] * config.SHIFTS_PER_ROUND:
+    if sorted(counts.values()) != [config.SHIFTS_PER_MEMBER] * target:
         return False, "每人每轮必须恰好上 2 班"
     return True, ""
 
@@ -220,12 +241,7 @@ def bootstrap_schedule(conn: sqlite3.Connection) -> dict[str, Any]:
     conn.execute("DELETE FROM rounds")
     conn.execute("DELETE FROM action_log")
 
-    mapping = name_to_id(conn)
-    missing = [m["name"] for m in config.MEMBERS if m["name"] not in mapping]
-    if missing:
-        raise ValueError(f"名单缺失：{missing}")
-
-    base_order = [mapping[m["name"]] for m in config.MEMBERS]
+    base_order = [m["id"] for m in ordered_members(conn)]
     round1_shifts = build_shifts_from_order(base_order)
     ok, msg = validate_shift_sequence(round1_shifts, None)
     if not ok:
@@ -243,23 +259,26 @@ def bootstrap_schedule(conn: sqlite3.Connection) -> dict[str, Any]:
             (item["completed_at"], rid1, item["shift_number"]),
         )
 
-    # 后续班次尽量拆开刘渝凡 / 吴劲锐
+    # 后续班次尽量拆开需避开搭档
     separate_avoid_pairs_in_round(conn, rid1)
 
     last = conn.execute(
         """
         SELECT member1_id, member2_id FROM shifts
-        WHERE round_id = ? AND shift_number = ?
+        WHERE round_id = ?
+        ORDER BY shift_number DESC
+        LIMIT 1
         """,
-        (rid1, config.SHIFTS_PER_ROUND),
+        (rid1,),
     ).fetchone()
     previous_last = (last["member1_id"], last["member2_id"])
 
+    n_active = len(base_order)
     created = [1]
     for round_number in range(2, config.TOTAL_ROUNDS + 1):
-        rotate = (round_number - 1) % 7
+        rotate = (round_number - 1) % n_active
         prefer = base_order[rotate:] + base_order[:rotate]
-        if round_number > 7:
+        if round_number > n_active:
             prefer = list(reversed(prefer))
         shifts, _meta = generate_schedule_with_previous(conn, previous_last, prefer)
         insert_round(conn, round_number, shifts, "published")
@@ -297,12 +316,12 @@ def restore_full_rounds_if_truncated(conn: sqlite3.Connection) -> bool:
     short = conn.execute(
         """
         SELECT r.id FROM rounds r
-        WHERE (
+        WHERE r.status = 'published'
+          AND (
             SELECT COUNT(*) FROM shifts s WHERE s.round_id = r.id
-        ) <> ?
+          ) < 4
         LIMIT 1
-        """,
-        (config.SHIFTS_PER_ROUND,),
+        """
     ).fetchone()
     if not single_flag and not short:
         return False
@@ -976,12 +995,12 @@ def apply_person_swap(
         """
         SELECT s.*, r.round_number
         FROM rounds r
-        JOIN shifts s ON s.round_id = r.id AND s.shift_number = ?
+        JOIN shifts s ON s.round_id = r.id
         WHERE r.round_number < ? AND r.status IN ('published', 'completed')
-        ORDER BY r.round_number DESC
+        ORDER BY r.round_number DESC, s.shift_number DESC
         LIMIT 1
         """,
-        (config.SHIFTS_PER_ROUND, round_number),
+        (round_number,),
     ).fetchone()
     prev_round_last = dict(prev_round) if prev_round else None
 
@@ -1212,18 +1231,21 @@ def regenerate_future_rounds(conn: sqlite3.Connection, from_round: int = 2) -> d
     last = conn.execute(
         """
         SELECT member1_id, member2_id FROM shifts
-        WHERE round_id = ? AND shift_number = ?
+        WHERE round_id = ?
+        ORDER BY shift_number DESC
+        LIMIT 1
         """,
-        (anchor["id"], config.SHIFTS_PER_ROUND),
+        (anchor["id"],),
     ).fetchone()
     previous_last = (last["member1_id"], last["member2_id"]) if last else None
 
-    base_order = [name_to_id(conn)[m["name"]] for m in config.MEMBERS]
+    base_order = [m["id"] for m in ordered_members(conn)]
+    n_active = len(base_order)
     created: list[int] = []
     for round_number in range(from_round, config.TOTAL_ROUNDS + 1):
-        rotate = (round_number - 1) % 7
+        rotate = (round_number - 1) % n_active
         prefer = base_order[rotate:] + base_order[:rotate]
-        if round_number > 7:
+        if round_number > n_active:
             prefer = list(reversed(prefer))
         shifts, _meta = generate_schedule_with_previous(conn, previous_last, prefer)
         insert_round(conn, round_number, shifts, "published")
