@@ -346,11 +346,30 @@ class AdjacentShiftTests(unittest.TestCase):
             self.assertEqual(magnet_logic.list_magnet_shifts(conn), before)
 
 
+SIX_MEMBER_MAGNET_SHIFTS = [
+    ("申亚杰", "韩旭"),
+    ("吴劲锐", "王鹏超"),
+    ("崔颖璇", "卢新福"),
+    ("申亚杰", "吴劲锐"),
+    ("韩旭", "崔颖璇"),
+    ("王鹏超", "卢新福"),
+]
+
+
 class SixMemberScheduleTests(unittest.TestCase):
     def setUp(self):
         directory = self.enterContext(TemporaryDirectory())
         database = Path(directory) / "schedule.db"
-        self.enterContext(patch.multiple(config, DATA_DIR=database.parent, DATABASE_PATH=database))
+        self.enterContext(
+            patch.multiple(
+                config,
+                DATA_DIR=database.parent,
+                DATABASE_PATH=database,
+                INACTIVE_MEMBERS={"刘渝凡"},
+                SHIFTS_PER_ROUND=6,
+                MAGNET_SHIFTS=SIX_MEMBER_MAGNET_SHIFTS,
+            )
+        )
         from app import create_app
 
         self.client = create_app().test_client()
