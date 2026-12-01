@@ -384,8 +384,12 @@ class SixMemberScheduleTests(unittest.TestCase):
 
     def test_six_member_pages_render_dynamic_shift_counts(self):
         duty_html = self.client.get("/duty?duty=glass").get_data(as_text=True)
-        self.assertIn("共 6 班", duty_html)
+        self.assertIn("第 1 轮", duty_html)
+        self.assertNotIn("第 1 / 14 轮", duty_html)
+        self.assertNotIn("共 6 班", duty_html)
         self.assertIn("/ 6 班", duty_html)
+        glass_sched_html = self.client.get("/duty/schedule?duty=glass").get_data(as_text=True)
+        self.assertIn("本轮实际完成次数（每人 2 次）", glass_sched_html)
         sched_html = self.client.get("/duty/schedule?duty=magnet").get_data(as_text=True)
         self.assertIn("本轮 6 班", sched_html)
         swap_html = self.client.get("/duty/swap?duty=magnet").get_data(as_text=True)

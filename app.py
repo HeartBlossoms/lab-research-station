@@ -143,6 +143,9 @@ def create_app() -> Flask:
                     glass_shifts = [
                         dict(s) for s in logic.get_shifts_for_round(conn, last_round["id"])
                     ]
+            glass_board = (
+                logic.round_progress_board(conn, glass_round["id"]) if glass_round else []
+            )
             stats = logic.completion_stats(conn)
             magnet_shifts = magnet.list_magnet_shifts(conn)
             magnet_current = magnet.get_current_magnet_shift(conn)
@@ -151,6 +154,7 @@ def create_app() -> Flask:
             "schedule.html",
             glass_round=glass_round,
             glass_shifts=glass_shifts,
+            glass_board=glass_board,
             stats=stats,
             current=current,
             magnet_shifts=magnet_shifts,

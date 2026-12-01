@@ -7,10 +7,10 @@
     <p class="muted">展示本轮全部班次。已完成用灰色，当前待洗高亮。</p>
 
     <section class="panel">
-      <h2 class="panel-title">实际完成次数</h2>
+      <h2 class="panel-title">本轮实际完成次数（每人 2 次）</h2>
       <ul class="stat-list">
-        {% for s in stats %}
-        <li><span>{{ s.name }}</span><strong>{{ s.completed_count }} 次</strong></li>
+        {% for s in glass_board %}
+        <li><span>{{ s.name }}</span><strong>{{ s.done }} / {{ s.total }}</strong></li>
         {% endfor %}
       </ul>
     </section>

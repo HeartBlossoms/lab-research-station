@@ -8,7 +8,7 @@
     <article class="hero-card" id="current-card">
       <p class="eyebrow">本次待洗玻璃</p>
       <h1 class="pair-names">{{ current.member1_name }} · {{ current.member2_name }}</h1>
-      <p class="round-meta">第 {{ current.round_number }} / {{ planned_rounds }} 轮 · 第 {{ current.shift_number }} 班 / 共 {{ glass_round_total }} 班</p>
+      <p class="round-meta">第 {{ current.round_number }} 轮</p>
     </article>
     {% elif waiting_next_round %}
     <article class="hero-card hero-wait">
