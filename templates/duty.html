@@ -37,16 +37,6 @@
         <span class="value muted">—</span>
         {% endif %}
       </div>
-      <div class="info-row">
-        <span class="label">上次已洗</span>
-        {% if previous %}
-        <span class="value">{{ previous.member1_name }} · {{ previous.member2_name }}
-          <small>{% if previous.completed_at %}{{ previous.completed_at[:10] }} · {% endif %}第 {{ previous.round_number }} 轮 · 第 {{ previous.shift_number }} 班</small>
-        </span>
-        {% else %}
-        <span class="value muted">尚无记录</span>
-        {% endif %}
-      </div>
     </div>
 
     <div class="action-grid">
@@ -105,18 +95,6 @@
       </ul>
     </section>
     {% endif %}
-
-    <section class="panel">
-      <h2 class="panel-title">累计实际完成次数</h2>
-      <ul class="stat-list">
-        {% for s in stats %}
-        <li>
-          <span>{{ s.name }}</span>
-          <strong>{{ s.completed_count }} 次</strong>
-        </li>
-        {% endfor %}
-      </ul>
-    </section>
   </section>
 
   {# —— 洗磁子：同一套首页结构 —— #}
@@ -151,16 +129,6 @@
         <span class="value">本轮已排完</span>
         {% else %}
         <span class="value muted">—</span>
-        {% endif %}
-      </div>
-      <div class="info-row">
-        <span class="label">上次已洗</span>
-        {% if magnet_previous %}
-        <span class="value">{{ magnet_previous.member1_name }} · {{ magnet_previous.member2_name }}
-          <small>{% if magnet_previous.completed_at %}{{ magnet_previous.completed_at[:10] }} · {% endif %}第 {{ magnet_previous.shift_number }} 班</small>
-        </span>
-        {% else %}
-        <span class="value muted">尚无记录</span>
         {% endif %}
       </div>
     </div>
@@ -208,18 +176,6 @@
       </ul>
     </section>
     {% endif %}
-
-    <section class="panel">
-      <h2 class="panel-title">累计实际完成次数</h2>
-      <ul class="stat-list">
-        {% for s in magnet_stats %}
-        <li>
-          <span>{{ s.name }}</span>
-          <strong>{{ s.completed_count }} 次</strong>
-        </li>
-        {% endfor %}
-      </ul>
-    </section>
   </section>
 </section>
 

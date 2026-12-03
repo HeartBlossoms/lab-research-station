@@ -31,15 +31,6 @@
     </section>
 
     <section class="panel">
-      <h2 class="panel-title">全员实际完成次数</h2>
-      <ul class="stat-list">
-        {% for s in stats %}
-        <li><span>{{ s.name }}</span><strong>{{ s.completed_count }} 次</strong></li>
-        {% endfor %}
-      </ul>
-    </section>
-
-    <section class="panel">
       <h2 class="panel-title">已生效调班</h2>
       {% if not swaps %}
       <p class="empty">暂无调班记录</p>
@@ -100,15 +91,6 @@
         {% endfor %}
       </ul>
       {% endif %}
-    </section>
-
-    <section class="panel">
-      <h2 class="panel-title">全员实际完成次数</h2>
-      <ul class="stat-list">
-        {% for s in magnet_stats %}
-        <li><span>{{ s.name }}</span><strong>{{ s.completed_count }} 次</strong></li>
-        {% endfor %}
-      </ul>
     </section>
 
     <section class="panel">
