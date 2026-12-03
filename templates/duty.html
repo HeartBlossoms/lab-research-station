@@ -92,8 +92,9 @@
     </section>
 
     {% if board %}
+    {% set has_carryover = board|selectattr('total', 'ne', 2)|list|length > 0 %}
     <section class="panel">
-      <h2 class="panel-title">本轮进度（每人 2 次）</h2>
+      <h2 class="panel-title">本轮进度（{% if has_carryover %}含跨轮补班调整{% else %}每人 2 次{% endif %}）</h2>
       <ul class="stat-list">
         {% for s in board %}
         <li>

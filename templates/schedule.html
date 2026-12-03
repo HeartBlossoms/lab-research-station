@@ -6,8 +6,9 @@
     <h1 class="page-title">洗玻璃 · 本轮班表</h1>
     <p class="muted">展示本轮全部班次。已完成用灰色，当前待洗高亮。</p>
 
+    {% set has_carryover = glass_board|selectattr('total', 'ne', 2)|list|length > 0 %}
     <section class="panel">
-      <h2 class="panel-title">本轮实际完成次数（每人 2 次）</h2>
+      <h2 class="panel-title">本轮实际完成次数（{% if has_carryover %}含跨轮补班调整{% else %}每人 2 次{% endif %}）</h2>
       <ul class="stat-list">
         {% for s in glass_board %}
         <li><span>{{ s.name }}</span><strong>{{ s.done }} / {{ s.total }}</strong></li>

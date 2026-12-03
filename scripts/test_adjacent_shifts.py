@@ -432,5 +432,121 @@ class SixMemberScheduleTests(unittest.TestCase):
             self.assertTrue(mres["ok"], mres)
 
 
+class CrossRoundSwapTests(unittest.TestCase):
+    def setUp(self):
+        directory = self.enterContext(TemporaryDirectory())
+        database = Path(directory) / "schedule.db"
+        self.enterContext(patch.multiple(config, DATA_DIR=database.parent, DATABASE_PATH=database))
+        from app import create_app
+
+        self.client = create_app().test_client()
+
+    def test_last_shift_cross_round_swap_balances_next_round_and_records_detail(self):
+        with db_session(immediate=True) as conn:
+            # 完成第 1 轮第 3–6 班，只剩第 7 班（申亚杰 · 刘渝凡）
+            for _ in range(4):
+                self.assertTrue(schedule_logic.complete_current_shift(conn)["ok"])
+            ids = schedule_logic.name_to_id(conn)
+            current = schedule_logic.get_current_pending_shift(conn)
+            self.assertEqual(current["round_number"], 1)
+            self.assertEqual(current["shift_number"], 7)
+            self.assertEqual(
+                {current["member1_id"], current["member2_id"]},
+                {ids["申亚杰"], ids["刘渝凡"]},
+            )
+
+            # 最后一班跨轮调班：刘渝凡 -> 王鹏超
+            res = schedule_logic.apply_person_swap(conn, ids["刘渝凡"], ids["王鹏超"])
+            self.assertTrue(res["ok"], res)
+            self.assertTrue(res["cross_round"])
+            self.assertIn("王鹏超 1 次", res["message"])
+            self.assertIn("刘渝凡 3 次", res["message"])
+
+            updated = schedule_logic.get_current_pending_shift(conn)
+            self.assertEqual(
+                {updated["member1_id"], updated["member2_id"]},
+                {ids["申亚杰"], ids["王鹏超"]},
+            )
+
+            # 校验第 2 轮次数：王鹏超 1 次、刘渝凡 3 次、其余 5 人各 2 次，且无相邻重人
+            r2 = conn.execute("SELECT id FROM rounds WHERE round_number = 2").fetchone()
+            r2_shifts = schedule_logic.get_shifts_for_round(conn, r2["id"])
+            r2_pairs = [(s["member1_id"], s["member2_id"]) for s in r2_shifts]
+            r2_counts = {}
+            for a, b in r2_pairs:
+                r2_counts[a] = r2_counts.get(a, 0) + 1
+                r2_counts[b] = r2_counts.get(b, 0) + 1
+            self.assertEqual(r2_counts[ids["王鹏超"]], 1)
+            self.assertEqual(r2_counts[ids["刘渝凡"]], 3)
+            for name in ("吴劲锐", "韩旭", "卢新福", "崔颖璇", "申亚杰"):
+                self.assertEqual(r2_counts[ids[name]], 2, name)
+            ok, msg = schedule_logic.validate_shift_sequence(
+                r2_pairs,
+                previous_last=(updated["member1_id"], updated["member2_id"]),
+                expected_counts=r2_counts,
+            )
+            self.assertTrue(ok, msg)
+
+            # 校验第 3 轮已自动恢复全员 2 次
+            r3 = conn.execute("SELECT id FROM rounds WHERE round_number = 3").fetchone()
+            r3_shifts = schedule_logic.get_shifts_for_round(conn, r3["id"])
+            ok3, msg3 = schedule_logic.validate_shift_sequence(
+                [(s["member1_id"], s["member2_id"]) for s in r3_shifts],
+                previous_last=r2_pairs[-1],
+            )
+            self.assertTrue(ok3, msg3)
+
+            # 校验历史记录中写清了跨轮补班
+            payload = schedule_logic.history_payload(conn)
+            self.assertIn("跨轮调班", payload["swaps"][0]["participants"])
+            self.assertIn("王鹏超 1 次", payload["swaps"][0]["participants"])
+            self.assertIn("刘渝凡 3 次", payload["swaps"][0]["participants"])
+
+            # 完成第 1 轮第 7 班进入第 2 轮，并验证第 2 轮内可以继续调班
+            done = schedule_logic.complete_current_shift(conn)
+            self.assertTrue(done["ok"], done)
+            r2_cur = schedule_logic.get_current_pending_shift(conn)
+            self.assertEqual(r2_cur["round_number"], 2)
+            # 在第 2 轮内部挑一名非当前班且有后续班次的成员对调
+            other_id = next(
+                m["id"]
+                for m in schedule_logic.ordered_members(conn)
+                if m["id"] not in (r2_cur["member1_id"], r2_cur["member2_id"])
+            )
+            r2_swap = schedule_logic.apply_person_swap(conn, r2_cur["member1_id"], other_id)
+            if not r2_swap.get("ok") and r2_swap.get("confirm_plan"):
+                r2_swap = schedule_logic.apply_person_swap(
+                    conn, r2_cur["member1_id"], other_id, confirmed_plan=r2_swap["confirm_plan"]
+                )
+            self.assertTrue(r2_swap["ok"], r2_swap)
+
+        sched_html = self.client.get("/duty/schedule?duty=glass").get_data(as_text=True)
+        self.assertIn("含跨轮补班调整", sched_html)
+
+    def test_undo_cross_round_swap_restores_both_rounds(self):
+        with db_session(immediate=True) as conn:
+            for _ in range(4):
+                self.assertTrue(schedule_logic.complete_current_shift(conn)["ok"])
+            ids = schedule_logic.name_to_id(conn)
+            res = schedule_logic.apply_person_swap(conn, ids["刘渝凡"], ids["王鹏超"])
+            self.assertTrue(res["ok"], res)
+
+            undone = history_log.undo_last(conn)
+            self.assertTrue(undone["ok"], undone)
+
+            cur = schedule_logic.get_current_pending_shift(conn)
+            self.assertEqual(
+                {cur["member1_id"], cur["member2_id"]},
+                {ids["申亚杰"], ids["刘渝凡"]},
+            )
+            r2 = conn.execute("SELECT id FROM rounds WHERE round_number = 2").fetchone()
+            r2_shifts = schedule_logic.get_shifts_for_round(conn, r2["id"])
+            ok, msg = schedule_logic.validate_shift_sequence(
+                [(s["member1_id"], s["member2_id"]) for s in r2_shifts],
+                previous_last=(cur["member1_id"], cur["member2_id"]),
+            )
+            self.assertTrue(ok, msg)
+
+
 if __name__ == "__main__":
     unittest.main()

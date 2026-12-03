@@ -83,6 +83,7 @@ def validate_shift_sequence(
     *,
     check_adjacency: bool = True,
     expected_shifts: int | None = None,
+    expected_counts: dict[int, int] | None = None,
 ) -> tuple[bool, str]:
     target = expected_shifts if expected_shifts is not None else len(shifts)
     if target < 4 or len(shifts) != target:
@@ -101,7 +102,12 @@ def validate_shift_sequence(
         if check_adjacency and previous_last is not None and i == 0 and set(previous_last) & {a, b}:
             return False, "与上一轮末班有人连续上岗"
 
-    if sorted(counts.values()) != [config.SHIFTS_PER_MEMBER] * target:
+    if expected_counts is not None:
+        actual_nonzero = {m: c for m, c in counts.items() if c > 0}
+        expect_nonzero = {m: c for m, c in expected_counts.items() if c > 0}
+        if actual_nonzero != expect_nonzero:
+            return False, "各成员本轮班次总数不匹配"
+    elif sorted(counts.values()) != [config.SHIFTS_PER_MEMBER] * target:
         return False, "每人每轮必须恰好上 2 班"
     return True, ""
 
@@ -137,6 +143,166 @@ def preference_score(
         elif a_wants or b_wants:
             score += 1
     return score
+
+
+def _compute_carryover_targets(
+    conn: sqlite3.Connection,
+    upto_round: int,
+    active_ids: list[int],
+) -> dict[int, int]:
+    """根据截至 upto_round 轮的累计排班次数，计算下一轮各在岗成员的公平目标班次。"""
+    n = len(active_ids)
+    targets = {m: config.SHIFTS_PER_MEMBER for m in active_ids}
+    if upto_round < 1 or n < 4:
+        return targets
+
+    rows = conn.execute(
+        """
+        SELECT s.member1_id, s.member2_id
+        FROM shifts s
+        JOIN rounds r ON r.id = s.round_id
+        WHERE r.round_number <= ? AND r.status IN ('published', 'completed')
+        """,
+        (upto_round,),
+    ).fetchall()
+    active_set = set(active_ids)
+    actual: Counter[int] = Counter()
+    for row in rows:
+        if row["member1_id"] in active_set:
+            actual[row["member1_id"]] += 1
+        if row["member2_id"] in active_set:
+            actual[row["member2_id"]] += 1
+
+    total_slots = sum(actual[m] for m in active_ids)
+    if total_slots == 0 or total_slots % n != 0:
+        return targets
+
+    baseline = total_slots // n
+    delta = {m: actual[m] - baseline for m in active_ids}
+    max_per_round = (n + 1) // 2
+
+    # 每次从超额成员减 1 班、给欠班成员加 1 班，确保总班数恒为 n 且单轮不超上限
+    while True:
+        over = [m for m in active_ids if delta[m] > 0 and targets[m] > 0]
+        under = [m for m in active_ids if delta[m] < 0 and targets[m] < max_per_round]
+        if not over or not under:
+            break
+        hi = max(over, key=lambda m: delta[m])
+        lo = min(under, key=lambda m: delta[m])
+        targets[hi] -= 1
+        delta[hi] -= 1
+        targets[lo] += 1
+        delta[lo] += 1
+
+    return targets
+
+
+def _generate_custom_count_round(
+    conn: sqlite3.Connection,
+    target_counts: dict[int, int],
+    previous_last: tuple[int, int] | None,
+    prefer_order: list[int] | None = None,
+) -> list[tuple[int, int]]:
+    """按自定义目标班次（如含跨轮补班：1 次 / 3 次）生成无相邻重人的合法一轮班表。"""
+    total_shifts = sum(target_counts.values()) // 2
+    prefs = load_preferences(conn)
+    avoid_sets = avoid_pair_sets(conn)
+    avoid_lookup = set(avoid_sets)
+    order_rank = {m: i for i, m in enumerate(prefer_order or list(target_counts.keys()))}
+
+    def pair_pref_bonus(u: int, v: int) -> int:
+        pa = prefs.get(u, {"prefer_any": True, "partners": set()})
+        pb = prefs.get(v, {"prefer_any": True, "partners": set()})
+        a_wants = (not pa["prefer_any"]) and (v in pa["partners"])
+        b_wants = (not pb["prefer_any"]) and (u in pb["partners"])
+        if a_wants and b_wants:
+            return 3
+        if a_wants or b_wants:
+            return 1
+        return 0
+
+    def solve(strict_avoid: bool) -> list[tuple[int, int]] | None:
+        pool = Counter({m: c for m, c in target_counts.items() if c > 0})
+        work: list[tuple[int, int]] = []
+        used_pairs: Counter[frozenset[int]] = Counter()
+        best_score: tuple[int, int, int] | None = None
+        best_seq: list[tuple[int, int]] | None = None
+        nodes = 0
+        node_limit = 8000
+
+        def backtrack(pos: int, avoid_so_far: int, dup_pairs: int, pref_so_far: int) -> None:
+            nonlocal best_score, best_seq, nodes
+            if nodes >= node_limit:
+                return
+            nodes += 1
+
+            rem = total_shifts - pos
+            if rem == 0:
+                score = (avoid_so_far, dup_pairs, -pref_so_far)
+                if best_score is None or score < best_score:
+                    best_score = score
+                    best_seq = work.copy()
+                return
+
+            if max(pool.values(), default=0) > (rem + 1) // 2:
+                return
+            if best_score is not None:
+                if avoid_so_far > best_score[0]:
+                    return
+                if avoid_so_far == best_score[0] and dup_pairs > best_score[1]:
+                    return
+
+            prev_set = set(work[-1]) if work else (set(previous_last) if previous_last else set())
+            available = sorted(
+                (m for m, c in pool.items() if c > 0 and m not in prev_set),
+                key=lambda m: (-pool[m], order_rank.get(m, m)),
+            )
+            if len(available) < 2:
+                return
+
+            candidates = []
+            for i_u in range(len(available)):
+                u = available[i_u]
+                for i_v in range(i_u + 1, len(available)):
+                    v = available[i_v]
+                    fp = frozenset((u, v))
+                    is_avoid = 1 if fp in avoid_lookup else 0
+                    if strict_avoid and is_avoid:
+                        continue
+                    is_dup = 1 if used_pairs[fp] > 0 else 0
+                    bonus = pair_pref_bonus(u, v)
+                    candidates.append((is_avoid, is_dup, -bonus, -(pool[u] + pool[v]), u, v, fp, bonus))
+            candidates.sort()
+
+            for is_avoid, is_dup, _, _, u, v, fp, bonus in candidates:
+                next_avoid = avoid_so_far + is_avoid
+                next_dup = dup_pairs + is_dup
+                if best_score is not None:
+                    if next_avoid > best_score[0]:
+                        continue
+                    if next_avoid == best_score[0] and next_dup > best_score[1]:
+                        continue
+                pool[u] -= 1
+                pool[v] -= 1
+                used_pairs[fp] += 1
+                work.append((u, v))
+                backtrack(pos + 1, next_avoid, next_dup, pref_so_far + bonus)
+                work.pop()
+                used_pairs[fp] -= 1
+                pool[u] += 1
+                pool[v] += 1
+                if nodes >= node_limit:
+                    return
+
+        backtrack(0, 0, 0, 0)
+        return best_seq
+
+    res = solve(strict_avoid=True)
+    if res is None:
+        res = solve(strict_avoid=False)
+    if res is None:
+        raise ValueError("无法按跨轮补班次数生成满足相邻规则的班表")
+    return res
 
 
 def generate_schedule_with_previous(
@@ -715,8 +881,21 @@ def _evaluate_glass_sequence(
     sequence: list[tuple[int, int]],
     avoid_sets: list[frozenset[int]],
     names: dict[int, sqlite3.Row],
+    *,
+    expected_counts: dict[int, int] | None = None,
 ) -> tuple[int, list[str], list[str]] | None:
-    ok, _ = validate_shift_sequence(sequence, avoid_sets=None, check_adjacency=False)
+    if expected_counts is None:
+        orig_counts: Counter[int] = Counter()
+        for shift in all_shifts:
+            orig_counts[shift["member1_id"]] += 1
+            orig_counts[shift["member2_id"]] += 1
+        expected_counts = dict(orig_counts)
+    ok, _ = validate_shift_sequence(
+        sequence,
+        avoid_sets=None,
+        check_adjacency=False,
+        expected_counts=expected_counts,
+    )
     if not ok:
         return None
 
@@ -982,13 +1161,12 @@ def apply_person_swap(
 
     all_shifts = get_shifts_for_round(conn, round_id)
     ia = sa["shift_number"] - 1
-    if not any(
+    has_in_round_target = any(
         i != ia
         and s["status"] == "pending"
         and enter_member_id in (s["member1_id"], s["member2_id"])
         for i, s in enumerate(all_shifts)
-    ):
-        return {"ok": False, "error": "换上来的人本轮没有更近的待洗班次可对调"}
+    )
 
     round_number = current["round_number"]
     prev_round = conn.execute(
@@ -1005,23 +1183,49 @@ def apply_person_swap(
     prev_round_last = dict(prev_round) if prev_round else None
 
     names = member_map(conn)
-    planned = _plan_glass_swap(
-        all_shifts,
-        round_number,
-        prev_round_last,
-        ia,
-        leave_member_id,
-        enter_member_id,
-        avoid_pair_sets(conn),
-        names,
-    )
-    if planned is None:
-        return {"ok": False, "error": "调班后无法形成有效排班，当前班继续待办"}
-
-    sequence, ib, overlaps, overlap_details = planned
-    sb = all_shifts[ib]
     before_a = (sa["member1_id"], sa["member2_id"])
-    before_b = (sb["member1_id"], sb["member2_id"])
+    is_cross_round = not has_in_round_target
+
+    if is_cross_round:
+        sequence = [(s["member1_id"], s["member2_id"]) for s in all_shifts]
+        sequence[ia] = _replace_person_in_pair(before_a, leave_member_id, enter_member_id)
+        expected_counts: Counter[int] = Counter()
+        for shift in all_shifts:
+            expected_counts[shift["member1_id"]] += 1
+            expected_counts[shift["member2_id"]] += 1
+        expected_counts[leave_member_id] -= 1
+        expected_counts[enter_member_id] += 1
+        evaluated = _evaluate_glass_sequence(
+            all_shifts,
+            round_number,
+            prev_round_last,
+            sequence,
+            avoid_pair_sets(conn),
+            names,
+            expected_counts=dict(expected_counts),
+        )
+        if evaluated is None:
+            return {"ok": False, "error": "调班后无法形成有效排班，当前班继续待办"}
+        _avoid_count, overlaps, overlap_details = evaluated
+        ib = None
+        sb = None
+        before_b = None
+    else:
+        planned = _plan_glass_swap(
+            all_shifts,
+            round_number,
+            prev_round_last,
+            ia,
+            leave_member_id,
+            enter_member_id,
+            avoid_pair_sets(conn),
+            names,
+        )
+        if planned is None:
+            return {"ok": False, "error": "调班后无法形成有效排班，当前班继续待办"}
+        sequence, ib, overlaps, overlap_details = planned
+        sb = all_shifts[ib]
+        before_b = (sb["member1_id"], sb["member2_id"])
 
     changes = []
     for shift, pair in zip(all_shifts, sequence):
@@ -1036,7 +1240,8 @@ def apply_person_swap(
             }
         )
 
-    plan = [f"{sa['id']}:{sb['id']}:{changes}", *overlaps]
+    plan_target = sb["id"] if sb is not None else "next"
+    plan = [f"{sa['id']}:{plan_target}:{changes}", *overlaps]
     if confirmed_plan is not None and (not overlaps or plan != confirmed_plan or not record):
         return {"ok": False, "error": "班表已更新，请重新选择人员并确认调班"}
     if overlaps and confirmed_plan is None:
@@ -1051,19 +1256,74 @@ def apply_person_swap(
             (change["after"][0], change["after"][1], round_id, change["shift_number"]),
         )
 
+    # 页面只展示本轮，但后续预排轮次仍在库里：调班后立刻按新末班与跨轮欠补重排
+    round_row = get_round(conn, round_id)
+    refreshed: list[int] = []
+    if round_row:
+        refreshed = regenerate_future_rounds(
+            conn, from_round=int(round_row["round_number"]) + 1
+        ).get("rounds", [])
+
     leave_name = names[leave_member_id]["name"]
     enter_name = names[enter_member_id]["name"]
     before_a_label = pair_label(conn, before_a[0], before_a[1])
-    before_b_label = pair_label(conn, before_b[0], before_b[1])
     after_a_label = pair_label(conn, sequence[ia][0], sequence[ia][1])
-    after_b_label = pair_label(conn, sequence[ib][0], sequence[ib][1])
     approval_note = "，已确认连续上岗" if overlaps else ""
-    extra = [
-        f"第 {change['shift_number']} 班 {pair_label(conn, change['after'][0], change['after'][1])}"
-        for change in changes
-        if change["shift_number"] not in (sa["shift_number"], sb["shift_number"])
-    ]
-    extra_note = f"，一并调整：{'、'.join(extra)}" if extra else ""
+
+    if is_cross_round:
+        next_round_num = round_number + 1
+        round_counts_after: Counter[int] = Counter()
+        for m1, m2 in sequence:
+            round_counts_after[m1] += 1
+            round_counts_after[m2] += 1
+        next_round_row = conn.execute(
+            "SELECT id FROM rounds WHERE round_number = ?",
+            (next_round_num,),
+        ).fetchone()
+        next_counts: Counter[int] = Counter()
+        if next_round_row:
+            for s in get_shifts_for_round(conn, next_round_row["id"]):
+                next_counts[s["member1_id"]] += 1
+                next_counts[s["member2_id"]] += 1
+        enter_this = round_counts_after[enter_member_id]
+        leave_this = round_counts_after[leave_member_id]
+        enter_next = next_counts[enter_member_id]
+        leave_next = next_counts[leave_member_id]
+        before_b_label = f"第 {next_round_num} 轮原排班（补班结转）"
+        after_b_label = f"第 {next_round_num} 轮：{enter_name} {enter_next} 次、{leave_name} {leave_next} 次"
+        carry_desc = (
+            f"第 {round_number} 轮 {enter_name} 共 {enter_this} 次、{leave_name} 共 {leave_this} 次，"
+            f"第 {next_round_num} 轮已自动调整为 {enter_name} {enter_next} 次、{leave_name} {leave_next} 次"
+        )
+        participants_text = f"{leave_name} ↔ {enter_name}（跨轮调班，搭档继续{approval_note}；{carry_desc}）"
+        action_summary = f"跨轮调班：{leave_name} ↔ {enter_name}（{carry_desc}{approval_note}）"
+        shift_b_num = 0
+        before_b_ids: list[int] = []
+        after_b_ids: list[int] = []
+        result_msg = (
+            f"跨轮调班已生效：{leave_name} 与 {enter_name} 对调（搭档继续{approval_note}）。"
+            f"现为 {after_a_label}；{carry_desc}"
+        )
+    else:
+        assert sb is not None and before_b is not None and ib is not None
+        before_b_label = pair_label(conn, before_b[0], before_b[1])
+        after_b_label = pair_label(conn, sequence[ib][0], sequence[ib][1])
+        extra = [
+            f"第 {change['shift_number']} 班 {pair_label(conn, change['after'][0], change['after'][1])}"
+            for change in changes
+            if change["shift_number"] not in (sa["shift_number"], sb["shift_number"])
+        ]
+        extra_note = f"，一并调整：{'、'.join(extra)}" if extra else ""
+        participants_text = f"{leave_name} ↔ {enter_name}（单人调班，搭档继续{approval_note}{extra_note}）"
+        action_summary = f"调班：{leave_name} ↔ {enter_name}（搭档继续{approval_note}{extra_note}）"
+        shift_b_num = sb["shift_number"]
+        before_b_ids = list(before_b)
+        after_b_ids = list(sequence[ib])
+        suffix = f"；后续 {len(refreshed)} 轮已重排" if refreshed else ""
+        result_msg = (
+            f"调班已生效：{leave_name} 与 {enter_name} 对调（搭档继续{approval_note}{extra_note}）。"
+            f"现为 {after_a_label}{suffix}"
+        )
 
     if record:
         conn.execute(
@@ -1076,53 +1336,43 @@ def apply_person_swap(
             (
                 round_id,
                 sa["shift_number"],
-                sb["shift_number"],
+                shift_b_num,
                 before_a_label,
                 before_b_label,
                 after_a_label,
                 after_b_label,
-                f"{leave_name} ↔ {enter_name}（单人调班，搭档继续{approval_note}{extra_note}）",
+                participants_text,
                 utc_now(),
             ),
         )
         history_log.log_action(
             conn,
             "swap",
-            f"调班：{leave_name} ↔ {enter_name}（搭档继续{approval_note}{extra_note}）",
+            action_summary,
             {
                 "round_id": round_id,
                 "shift_a_number": sa["shift_number"],
-                "shift_b_number": sb["shift_number"],
+                "shift_b_number": shift_b_num,
                 "before_a": list(before_a),
-                "before_b": list(before_b),
+                "before_b": before_b_ids,
                 "after_a": list(sequence[ia]),
-                "after_b": list(sequence[ib]),
+                "after_b": after_b_ids,
                 "leave_name": leave_name,
                 "enter_name": enter_name,
                 "refreshed_future": True,
                 "approved_overlaps": overlaps,
                 "changes": changes,
+                "cross_round": is_cross_round,
             },
         )
 
-    # 页面只展示本轮，但后续预排轮次仍在库里：调班后立刻按新末班重排
-    round_row = get_round(conn, round_id)
-    refreshed: list[int] = []
-    if round_row:
-        refreshed = regenerate_future_rounds(
-            conn, from_round=int(round_row["round_number"]) + 1
-        ).get("rounds", [])
-
-    suffix = f"；后续 {len(refreshed)} 轮已重排" if refreshed else ""
     return {
         "ok": True,
-        "message": (
-            f"调班已生效：{leave_name} 与 {enter_name} 对调（搭档继续{approval_note}{extra_note}）。"
-            f"现为 {after_a_label}{suffix}"
-        ),
+        "message": result_msg,
         "after_a": after_a_label,
         "after_b": after_b_label,
         "refreshed_rounds": refreshed,
+        "cross_round": is_cross_round,
     }
 
 
@@ -1241,13 +1491,18 @@ def regenerate_future_rounds(conn: sqlite3.Connection, from_round: int = 2) -> d
 
     base_order = [m["id"] for m in ordered_members(conn)]
     n_active = len(base_order)
+    end_round = max(config.TOTAL_ROUNDS, from_round)
     created: list[int] = []
-    for round_number in range(from_round, config.TOTAL_ROUNDS + 1):
+    for round_number in range(from_round, end_round + 1):
         rotate = (round_number - 1) % n_active
         prefer = base_order[rotate:] + base_order[:rotate]
         if round_number > n_active:
             prefer = list(reversed(prefer))
-        shifts, _meta = generate_schedule_with_previous(conn, previous_last, prefer)
+        target_counts = _compute_carryover_targets(conn, round_number - 1, base_order)
+        if all(c == config.SHIFTS_PER_MEMBER for c in target_counts.values()):
+            shifts, _meta = generate_schedule_with_previous(conn, previous_last, prefer)
+        else:
+            shifts = _generate_custom_count_round(conn, target_counts, previous_last, prefer)
         insert_round(conn, round_number, shifts, "published")
         previous_last = shifts[-1]
         created.append(round_number)

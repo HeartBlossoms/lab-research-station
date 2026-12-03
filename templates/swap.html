@@ -3,7 +3,7 @@
 {% block content %}
 <section class="page">
   <h1 class="page-title">{% if duty == 'magnet' %}洗磁子调班{% else %}洗玻璃调班{% endif %}</h1>
-  <p class="muted">选择当前班要调走的人，以及后续班要换上来的人。原搭档继续留在本班。{% if duty == 'magnet' %}如遇相邻班有人重复，系统会尝试调整后续待洗班的顺序。{% else %}调班后，后续轮次会自动重排。{% endif %}</p>
+  <p class="muted">选择当前班要调走的人，以及要换上来的人。原搭档继续留在本班。{% if duty == 'magnet' %}如遇相邻班有人重复，系统会尝试调整后续待洗班的顺序。{% else %}若换上来的人本轮已无后续待洗班次（如本轮最后一班），也可直接跨轮调班，多洗或少洗的次数会自动在下一轮补齐并记入历史。{% endif %}</p>
 
   {% if error %}
   <div class="flash flash-error">{{ error }}</div>
